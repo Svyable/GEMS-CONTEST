@@ -1562,3 +1562,5 @@ prints the exact train/validate commands. Verified by the new tests
 (including a real-repo lock against the committed ENDPOINT-EXT-02
 REJECT) and a full-suite run: 786 passed, 18 skipped. No competition
 data was read; no model trained; no submission made.
+
+2026-11-29 (ChatGPT): AI-generated synthetic ANNA transfer pilot (shared Frontier Lab CPU experiment) and `docs/ANNA_TRANSFER_PILOT.md`. Eight paired seeds, three arms on synthetic faults; no robust gain and no promotion. No competition data, paid compute, real model training or submission; existing queue unchanged.
