@@ -453,7 +453,9 @@ def diagnose(queue_dir: Path, tasks_path: Path, workspace: Path | None = None) -
             "If the cause is permanent, skip that task's decision instead "
             "of retrying it (step 52):\n"
             f"  python3 {workspace_path}/scripts/queue_skip_decision.py "
-            f"--decision <NAME> --queue {queue_dir}/tasks.json --write"
+            f"--decision <NAME> --queue {queue_dir}/tasks.json --write\n"
+            "  then restart the runner:\n"
+            f"  nohup python3 {queue_dir}/runner.py >> {queue_dir}/queue.log 2>&1 &"
         )
     elif not pending:
         notes.append("every queued task has a .done marker.")

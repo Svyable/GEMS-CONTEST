@@ -3743,3 +3743,70 @@ s4–s6 lineament rerun gates, s9–s11/s13 candidate gates, s12
 schedule compare) remain the next CPU items once the box produces
 results. The threshold experiment is still unapproved;
 cash-eligibility gates are Sven's private call.
+
+## 2026-11-29 — Skip-recovery rehearsal + reporting fixes (step 55)
+
+Step 52 built `queue_skip_decision.py` and step 54 rehearsed the
+resumption chain through a fast failure, but the recovery composition
+for a *permanent* failure during the resumption window had never
+executed: resume installs the sprint, the first train fails, the
+doctor reports STOPPED, the operator skips that decision with
+`--write` against the live queue dir (real runner-produced markers),
+restarts the runner, and the chain continues at the next decision.
+`tests/test_skip_recovery_rehearsal.py` (2 tests) composes all five
+real tools in one sandbox over the step-54 synthetic two-decision
+queue with the A train failing permanently. The composition itself
+held — skip removed exactly A's closure, cleaned the `.failed`
+marker, backed up the queue; the restarted runner drained B; the
+doctor reported ALL-DONE with SYNC DIVERGED naming the removed ids.
+
+**The rehearsal caught three reporting defects on first execution.**
+(1) The doctor's STOPPED text — the on-box recovery script — printed
+the skip command and stopped: no restart step followed it, so an
+operator following it literally would skip the decision and then
+nothing would run. The text now carries "then restart the runner"
+with the nohup command. (2) `queue_progress.py` derived its decision
+list from the installed queue only, so a skipped decision silently
+vanished: after skipping A and landing B it reported "1 of 1
+decisions landed" with verdict COMPLETE. Progress now diffs the
+installed queue against the repo checkout's queue (only when the
+installed ids are a subset of the repo ids, so a box-side queue edit
+is never misread as a skip) and reports the missing decisions as
+SKIPPED, counted in the denominator; a fully landed remainder
+reports COMPLETE WITH SKIPS. (3) Re-running `resume_box.sh` after a
+skip hit the permutation guard and prescribed "regenerate it with
+scripts/queue_sprint.py" — which would restore the skipped decision
+and undo the recovery. The guard now distinguishes the strict-subset
+(skip) case and refuses with skip-aware guidance: do not regenerate;
+restart the runner directly. The stale-sprint (superset) case keeps
+the original message. Pre-fix failures were observed directly (the
+negative control).
+
+**Tests** (this VM): `773 passed, 18 skipped` (up from 771/18; the 2
+new tests are the rehearsal pair). `ruff check .` clean; `ruff
+format` clean on the touched files. CI for the step-54 push
+(46151515246) completed `success`, so main is green. CI for this
+push is pending.
+
+**Scope notes**: no measured official-data scores — nothing ran here
+beyond the rehearsal, the forecast, and the test suite. No
+competition data was read. No queue change (still 129 tasks); gate
+readiness unchanged (10 gate decisions queued, 1 decided, 9 pending;
+2 manual compares pending). Forecast re-run: silence 48.6 days, 4.3
+days to the 2026-12-03 22:00 UTC safe cutoff, drain 9.8 days at the
+observed 2.86 runs/day — **verdict INFEASIBLE, −5.4-day margin (down
+from −4.4 on 11-28)**. The chained sprint from a Nov 29 resume now
+lands **6 of 11** decisions (s7, curved, compare_seed, mumford,
+steerable, wavelet — wavelet decides ~Dec 3, at the cutoff);
+background_soften is the first past the cutoff, down from 7 of 11
+from a Nov 28 resume. No new box commits have arrived since the
+10-12 baselines, so whether the box resumed on Nov 28 is still
+unverified from here; the handoff remains `bash
+scripts/queue/resume_box.sh` on the box, then `uv run python
+scripts/queue_progress.py` to watch decisions land — now rehearsed
+through the permanent-failure recovery as well. The
+verdict-interpretation items (s7 loss gate, s8/s14 seed probe, s4–s6
+lineament rerun gates, s9–s11/s13 candidate gates, s12 schedule
+compare) remain the next CPU items once the box produces results.
+The threshold experiment is still unapproved; cash-eligibility gates
+are Sven's private call.

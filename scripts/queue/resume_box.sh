@@ -22,7 +22,10 @@
 #   - any state/*.failed marker exists (the runner would STOP at once;
 #     clear it first — the doctor names the task)
 #   - the sprint file is not an exact permutation of the live tasks.json
-#     (stale sprint file: regenerate it with scripts/queue_sprint.py)
+#     (stale sprint file: regenerate it with scripts/queue_sprint.py;
+#     a live queue that is a strict subset means decisions were skipped
+#     with queue_skip_decision.py — refuse without undoing the skip and
+#     point at restarting the runner directly)
 # Auto-start install is best-effort: exit 2 from install_autostart.sh
 # (no systemd user manager and no crontab) warns and continues — the
 # runner still starts by nohup, it just will not survive a reboot.
@@ -78,13 +81,29 @@ fi
 
 # The sprint file must be an exact permutation of the live queue; if the
 # live queue changed since step 48 generated it, the reorder is stale.
-python3 - "$QUEUE_DIR/tasks.json" "$SPRINT" <<'EOF' || die "sprint file $SPRINT is not a permutation of the live queue — regenerate it with scripts/queue_sprint.py"
+# One mismatch is NOT staleness: a live queue that is a strict subset of
+# the sprint means decisions were skipped on the box with
+# queue_skip_decision.py (step 52). Regenerating the sprint there would
+# restore the skipped decision, so that case refuses with different
+# guidance (restart the runner directly) instead of the regenerate remedy.
+sprint_rc=0
+python3 - "$QUEUE_DIR/tasks.json" "$SPRINT" <<'EOF' || sprint_rc=$?
 import json, sys
 live = json.load(open(sys.argv[1], encoding="utf-8"))
 sprint = json.load(open(sys.argv[2], encoding="utf-8"))
-if sorted(t["id"] for t in live) != sorted(t["id"] for t in sprint):
-    sys.exit(1)
+live_ids = sorted(t["id"] for t in live)
+sprint_ids = sorted(t["id"] for t in sprint)
+if live_ids == sprint_ids:
+    sys.exit(0)
+if set(live_ids) < set(sprint_ids):
+    sys.exit(3)  # strict subset: skipped decisions, not a stale sprint
+sys.exit(1)
 EOF
+if [ "$sprint_rc" -eq 3 ]; then
+    die "live queue is missing task(s) present in the sprint file — if decisions were skipped with queue_skip_decision.py, do NOT regenerate the sprint (that would undo the skip); restart the runner directly: nohup python3 $QUEUE_DIR/runner.py >> $QUEUE_DIR/queue.log 2>&1 &"
+elif [ "$sprint_rc" -ne 0 ]; then
+    die "sprint file $SPRINT is not a permutation of the live queue — regenerate it with scripts/queue_sprint.py"
+fi
 
 # --- 1. fresh checkout ------------------------------------------------------
 if git -C "$WORKSPACE" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then

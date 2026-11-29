@@ -28,6 +28,12 @@ maps that state onto every gate/compare decision in the queue:
 - IN-FLIGHT: at least one feeder task (``queue_critical_path.py``)
   already has a ``.done`` marker.
 - PENDING: none of the above.
+- SKIPPED: the decision is in the repo checkout's queue but absent
+  from the installed queue — removed by ``queue_skip_decision.py``
+  (step 52) after a permanent failure. Reported (and counted in the
+  denominator) instead of silently vanishing from the report; only
+  inferred when the installed queue's task ids are a subset of the
+  repo queue's, so a box-side queue edit is never misread as a skip.
 
 Remaining trains before a decision = train tasks earlier in list
 order without a ``.done`` marker (the runner is sequential, so those
@@ -98,6 +104,7 @@ def analyze_progress(
     now: datetime,
     cutoff: datetime,
     rate: float | None,
+    repo_tasks: list[dict] | None = None,
 ) -> dict:
     cp = CriticalPath(root, tasks)
     analysis = cp.analyze()
@@ -167,16 +174,38 @@ def analyze_progress(
         )
     decisions.sort(key=lambda d: d["position"])
 
+    # Decisions present in the repo checkout's queue but absent from
+    # the installed queue were skipped on the box (step 52). Only
+    # infer this when the installed ids are a subset of the repo ids:
+    # an installed queue carrying ids the repo does not know is a
+    # box-side edit, not a skip, and guessing would misreport it.
+    skipped: list[dict] = []
+    if repo_tasks is not None:
+        installed_ids = {t.get("id") for t in tasks}
+        repo_ids = {t.get("id") for t in repo_tasks}
+        if installed_ids <= repo_ids:
+            repo_cp = CriticalPath(root, repo_tasks)
+            repo_decisions = [(g, "gate") for g in repo_cp.gates] + [
+                (c, "compare") for c in repo_cp.compares
+            ]
+            for parsed, kind in repo_decisions:
+                if parsed["task_id"] not in installed_ids:
+                    skipped.append(
+                        {"kind": kind, "name": parsed["name"], "task_id": parsed["task_id"]}
+                    )
+
     landed_count = sum(1 for d in decisions if d["status"] == "LANDED")
     projected = landed_count + sum(1 for d in decisions if d["on_track"])
     if decisions and landed_count == len(decisions):
-        verdict = "COMPLETE"
+        verdict = "COMPLETE WITH SKIPS" if skipped else "COMPLETE"
     elif failed_positions:
         verdict = "BLOCKED"
     else:
         verdict = "IN PROGRESS"
     return {
         "decisions": decisions,
+        "skipped": skipped,
+        "total_decisions": len(decisions) + len(skipped),
         "landed": landed_count,
         "projected_by_cutoff": projected,
         "verdict": verdict,
@@ -194,13 +223,16 @@ def analyze_progress(
 
 
 def render(progress: dict) -> str:
-    lines = [
-        (
-            f"PROGRESS: {progress['landed']} of {len(progress['decisions'])} decisions landed; "
-            f"{progress['trains_done']} of {progress['trains_total']} train tasks done; "
-            f"{progress['tasks_done']} of {progress['tasks_total']} tasks done"
-        )
-    ]
+    skipped = progress.get("skipped", [])
+    total = progress.get("total_decisions", len(progress["decisions"]) + len(skipped))
+    headline = (
+        f"PROGRESS: {progress['landed']} of {total} decisions landed; "
+        f"{progress['trains_done']} of {progress['trains_total']} train tasks done; "
+        f"{progress['tasks_done']} of {progress['tasks_total']} tasks done"
+    )
+    if skipped:
+        headline += f"; {len(skipped)} skipped"
+    lines = [headline]
     if progress["current"]:
         lines.append(f"CURRENT: {progress['current']}")
     if progress["failed"]:
@@ -244,9 +276,15 @@ def render(progress: dict) -> str:
                 track = "ON-TRACK" if decision["on_track"] else "AT-RISK"
                 line += f", ETA {decision['eta'].strftime('%Y-%m-%d %H:%M UTC')} — {track}"
         lines.append(line)
+    for decision in skipped:
+        lines.append(
+            f"  {'SKIPPED':9} {decision['kind']:7} {decision['name']:38} "
+            f"({decision['task_id']}) — removed from the live queue "
+            "(queue_skip_decision.py)"
+        )
     lines.append(
         f"\nPROJECTED BY CUTOFF: {progress['projected_by_cutoff']} of "
-        f"{len(progress['decisions'])} decisions at the observed rate"
+        f"{total} decisions at the observed rate"
     )
     lines.append(f"VERDICT: {progress['verdict']}")
     if progress["unparsed"]:
@@ -302,7 +340,23 @@ def main(argv: list[str] | None = None) -> int:
             rate = None  # e.g. a checkout without results/runs yet
     markers = _markers(args.queue_dir / "state")
     current = _current_task(args.queue_dir)
-    print(render(analyze_progress(args.root, tasks, markers, current, now, cutoff, rate)), end="")
+    # The repo checkout's queue is the reference for SKIPPED detection:
+    # decisions it carries that the installed queue lacks were removed
+    # on the box. A missing/unreadable repo queue just disables the
+    # diff — progress must never fail over it.
+    repo_tasks = None
+    repo_queue = args.root / "scripts" / "queue" / "tasks.json"
+    try:
+        if repo_queue.resolve() != tasks_path.resolve():
+            loaded = json.loads(repo_queue.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                repo_tasks = loaded
+    except (OSError, json.JSONDecodeError):
+        repo_tasks = None
+    print(
+        render(analyze_progress(args.root, tasks, markers, current, now, cutoff, rate, repo_tasks)),
+        end="",
+    )
     return 0
 
 

@@ -1530,3 +1530,21 @@ resume now treats STOPPED like IDLE and continues to the doctor
 verdict. Verified by the new tests (pre-fix failure observed as the
 negative control) and a full-suite run: 771 passed, 18 skipped. No
 competition data was read; no model trained; no submission made.
+Step 55 (2026-11-29, VM): `tests/test_skip_recovery_rehearsal.py` (2
+tests), the `queue_progress.py` SKIPPED reporting, the
+`queue_doctor.py` STOPPED restart line, and the `resume_box.sh`
+subset-aware refusal were AI-generated with human-direction from an
+unclosed composition gap: step 52 built the skip tool and step 54
+rehearsed resume through a fast failure, but the permanent-failure
+recovery (resume -> STOPPED -> skip --write against live markers ->
+restart runner -> drain the remainder) had never executed. The
+rehearsal composes all five real tools in one sandbox and caught
+three defects on first execution: the doctor's STOPPED text
+dead-ended at the skip command with no restart step; progress
+silently dropped a skipped decision from its denominator ("1 of
+1"); and re-running resume after a skip prescribed regenerating
+the sprint, which would restore the skipped decision. All three
+fixed and pinned by the rehearsal tests (pre-fix failures observed
+as the negative control) plus a full-suite run: 773 passed, 18
+skipped. No competition data was read; no model trained; no
+submission made.
