@@ -1548,3 +1548,17 @@ fixed and pinned by the rehearsal tests (pre-fix failures observed
 as the negative control) plus a full-suite run: 773 passed, 18
 skipped. No competition data was read; no model trained; no
 submission made.
+
+Step 56 (2026-11-29, VM): `scripts/verdict_interpretation.py` and
+`tests/test_verdict_interpretation.py` (13 tests) were AI-generated
+with human direction from the unclosed endgame gap: steps 18/19 made
+per-verdict rendering and decision inventory mechanical, but nothing
+applied the promotion rules across all committed verdicts, so which
+config gets trained for the final submission per incumbent family was
+still a hand computation waiting on box results. The tool reads only
+committed verdicts and compare logs, resolves the submission config
+per family (flagging multi-ACCEPT conflicts instead of picking), and
+prints the exact train/validate commands. Verified by the new tests
+(including a real-repo lock against the committed ENDPOINT-EXT-02
+REJECT) and a full-suite run: 786 passed, 18 skipped. No competition
+data was read; no model trained; no submission made.

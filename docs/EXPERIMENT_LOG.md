@@ -3810,3 +3810,59 @@ lineament rerun gates, s9–s11/s13 candidate gates, s12 schedule
 compare) remain the next CPU items once the box produces results.
 The threshold experiment is still unapproved; cash-eligibility gates
 are Sven's private call.
+
+## 2026-11-29 — Verdict interpretation: final decision sheet (step 56)
+
+Steps 18/19 made verdict interpretation mechanical per verdict —
+`render_gate_verdict.py` drafts one log entry, `gate_status.py`
+inventories what landed — but nothing applied the promotion rules
+across all committed verdicts: once box results land, which config
+actually gets trained for the final submission, per incumbent family,
+was still a hand computation under deadline pressure.
+`scripts/verdict_interpretation.py` (executable, repo convention)
+reads only committed evidence — `results/gates/<NAME>.json` verdicts,
+compare logs under the CMP dirs, the queued tasks (via `gate_status`'s
+inventory) — and prints the decision sheet: per gate, verdict +
+per-view delta vs required margin + consequence (ACCEPT promotes the
+candidate config for its incumbent family; REJECT / INCONCLUSIVE leave
+the incumbent standing, INCONCLUSIVE flagged as no evidence either
+way); per manual compare, the parsed paired deltas with the stated
+mechanical reading (seed probe: seed-effect std vs the smallest
+decided spatial margin in the family; schedule compare:
+RECOMMENDATION only when the spatial delta beats its own fold-delta
+std, since compares write no verdict); the resolved submission config
+per family (ref-b16 / ref-b32 / ref-full), with CONFLICT flagged —
+never silently picked — when two candidates ACCEPT against the same
+incumbent (no head-to-head exists in the queue); and the exact next
+commands (train_full_map + validate_submission) with the resolved
+config substituted, or the blocker when unresolved. A verdict whose
+config disagrees with the queued gate task is flagged; orphan
+verdicts are listed but never applied to a family. Sub-resolution
+deltas print in scientific notation instead of 0.00000.
+
+**Tests** (this VM): `786 passed, 18 skipped` (up from 773/18; 13 new
+in `tests/test_verdict_interpretation.py`, including a real-repo lock:
+ENDPOINT-EXT-02 REJECT, incumbent stands in all three families, 9
+gates + 2 compares pending). `ruff check .` clean; `ruff format`
+clean on the new files. CI for the step-55 push (46270217303)
+completed `success`, so main is green. CI for this push is pending.
+
+**Scope notes**: no measured official-data scores — nothing ran here
+beyond the decision sheet, the forecast, and the test suite. No
+competition data was read. No queue change (still 129 tasks); gate
+readiness unchanged (10 gate decisions queued, 1 decided, 9 pending;
+2 manual compares pending). Forecast re-run: silence 48.6 days, 4.3
+days to the 2026-12-03 22:00 UTC safe cutoff, drain 9.8 days at the
+observed 2.86 runs/day — **verdict INFEASIBLE, −5.5-day margin (down
+from −5.4 earlier today)**. The chained sprint from a Nov 29 resume
+still lands **6 of 11** decisions (s7, curved, compare_seed,
+mumford, steerable, wavelet — wavelet decides ~Dec 3, at the cutoff);
+background_soften is the first past the cutoff. No new box commits
+have arrived since the 10-12 baselines, so whether the box resumed
+on Nov 28 is still unverified from here; the handoff remains `bash
+scripts/queue/resume_box.sh` on the box. When box verdicts land, the
+verdict-interpretation items (s7 loss gate, s8/s14 seed probe, s4–s6
+lineament rerun gates, s9–s11/s13 candidate gates, s12 schedule
+compare) now reduce to running this sheet — the promotion arithmetic
+is pre-built and tested. The threshold experiment is still
+unapproved; cash-eligibility gates are Sven's private call.
