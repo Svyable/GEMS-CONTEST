@@ -52,19 +52,30 @@ def test_actual_unet_train_infer_validate_and_discovery_score(tmp_path, monkeypa
     module = _trainer()
     truth = np.zeros((96, 128), dtype="uint8")
     truth[16, 5:100] = truth[80, 5:100] = 1
-    folds = (assign_fault_components(truth, n_folds=2) if scheme == "fault" else
-             assign_trace_endpoints(truth, n_folds=2, min_pixels=24))
+    folds = (
+        assign_fault_components(truth, n_folds=2)
+        if scheme == "fault"
+        else assign_trace_endpoints(truth, n_folds=2, min_pixels=24)
+    )
     features = np.random.default_rng(3).random((3, *truth.shape), dtype=np.float32)
-    profile = {"driver": "GTiff", "width": 128, "height": 96, "crs": "EPSG:32611",
-               "transform": from_origin(300000, 4400000, 100, 100)}
+    profile = {
+        "driver": "GTiff",
+        "width": 128,
+        "height": 96,
+        "crs": "EPSG:32611",
+        "transform": from_origin(300000, 4400000, 100, 100),
+    }
     paths = {}
-    for name, data, nodata in [("features", features, None),
-                               ("labels", truth[None], None),
-                               ("template", np.zeros((1, 96, 128), dtype="float32"), np.nan),
-                               ("fold-map", folds[None], -1)]:
+    for name, data, nodata in [
+        ("features", features, None),
+        ("labels", truth[None], None),
+        ("template", np.zeros((1, 96, 128), dtype="float32"), np.nan),
+        ("fold-map", folds[None], -1),
+    ]:
         path = tmp_path / f"{name}.tif"
-        with rasterio.open(path, "w", **profile, dtype=data.dtype,
-                           count=data.shape[0], nodata=nodata) as dst:
+        with rasterio.open(
+            path, "w", **profile, dtype=data.dtype, count=data.shape[0], nodata=nodata
+        ) as dst:
             dst.write(data)
         paths[name] = str(path)
     root = Path(__file__).resolve().parents[1]
@@ -78,9 +89,24 @@ def test_actual_unet_train_infer_validate_and_discovery_score(tmp_path, monkeypa
     argv = ["train_full_map"]
     for name, path in paths.items():
         argv.extend([f"--{name}", path])
-    argv.extend(["--cv-scheme", scheme, "--buffer-pixels", "3", "--fold", "0",
-                 "--overlap", "16", "--config", str(config_path), "--output", str(output),
-                 "--metrics-json", str(metrics)])
+    argv.extend(
+        [
+            "--cv-scheme",
+            scheme,
+            "--buffer-pixels",
+            "3",
+            "--fold",
+            "0",
+            "--overlap",
+            "16",
+            "--config",
+            str(config_path),
+            "--output",
+            str(output),
+            "--metrics-json",
+            str(metrics),
+        ]
+    )
     monkeypatch.setattr(sys, "argv", argv)
     # Explicitly exercise the reproducible CPU path even on a GPU test host.
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -98,12 +124,16 @@ def test_actual_unet_train_infer_validate_and_discovery_score(tmp_path, monkeypa
     assert report["train_step"] == 64  # protocol-equality gate reads this field
     with rasterio.open(output) as src:
         predicted = src.read(1)
-    evaluator = (evaluate_fault_discovery_predictions if scheme == "fault" else
-                 evaluate_trace_completion_predictions)
+    evaluator = (
+        evaluate_fault_discovery_predictions
+        if scheme == "fault"
+        else evaluate_trace_completion_predictions
+    )
     result = evaluator({0: predicted, 1: predicted}, truth, folds)
     assert report["holdout_distance_weighted_tversky"] == pytest.approx(
         result["folds"][0]["score"], abs=1e-10
     )
+
 
 def test_registration_sensitivity_runs_on_spatial_holdout(tmp_path, monkeypatch):
     module = _trainer()
@@ -148,9 +178,7 @@ def test_registration_sensitivity_runs_on_spatial_holdout(tmp_path, monkeypatch)
     config["model"]["encoder_weights"] = None
     config["training"].update(epochs=1, batch_size=2)
     config["patches"].update(patch_size=32, train_step=32)
-    config["robustness"] = {
-        "registration_sensitivity": {"categories": ["magnetic_data"]}
-    }
+    config["robustness"] = {"registration_sensitivity": {"categories": ["magnetic_data"]}}
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(config))
     output = tmp_path / "prediction.tif"
@@ -198,3 +226,106 @@ def test_registration_sensitivity_runs_on_spatial_holdout(tmp_path, monkeypatch)
     assert len(category["shifts"]) == 8
     assert all("delta_from_baseline" in item for item in category["shifts"])
 
+
+def _rehearsal_helpers():
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "final_submission_rehearsal", root / "tests/test_final_submission_rehearsal.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_final_submission_chain_end_to_end(tmp_path, monkeypatch):
+    """Step 57: the decision sheet's printed train command, executed.
+
+    Full-map mode (no --fold-map) with the sheet's exact flag shape and
+    a tiny config derived from the resolved incumbent config; the
+    sheet's validate command then accepts the output. Sheet parsing
+    helpers live in tests/test_final_submission_rehearsal.py.
+    """
+    import hashlib
+
+    helpers = _rehearsal_helpers()
+    root = Path(__file__).resolve().parents[1]
+    commands = helpers._sheet_commands()
+    resolved_config = helpers._flag_values(commands["ref-b16"]["train"])["--config"]
+
+    truth = np.zeros((96, 128), dtype="uint8")
+    truth[16, 5:100] = truth[80, 5:100] = 1
+    features = np.random.default_rng(3).random((3, *truth.shape), dtype=np.float32)
+    profile = {
+        "driver": "GTiff",
+        "width": 128,
+        "height": 96,
+        "crs": "EPSG:32611",
+        "transform": from_origin(300000, 4400000, 100, 100),
+    }
+    paths = {}
+    for name, data, nodata in [
+        ("features", features, None),
+        ("labels", truth[None], None),
+        ("template", np.zeros((1, 96, 128), dtype="float32"), np.nan),
+    ]:
+        path = tmp_path / f"{name}.tif"
+        with rasterio.open(
+            path, "w", **profile, dtype=data.dtype, count=data.shape[0], nodata=nodata
+        ) as dst:
+            dst.write(data)
+        paths[name] = str(path)
+
+    config = yaml.safe_load((root / resolved_config).read_text())
+    config["model"]["encoder_weights"] = None  # No network/checkpoint download.
+    config["training"].update(epochs=1, batch_size=2)
+    config["patches"].update(patch_size=64, train_step=64)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+
+    output = tmp_path / "full-map-ref-b16.tif"
+    metrics = tmp_path / "full-map-ref-b16.json"
+    # Exactly the sheet's train flags, sandbox paths substituted.
+    argv = [
+        "train_full_map",
+        "--features",
+        paths["features"],
+        "--labels",
+        paths["labels"],
+        "--template",
+        paths["template"],
+        "--config",
+        str(config_path),
+        "--output",
+        str(output),
+        "--metrics-json",
+        str(metrics),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    previous_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        assert _trainer().main() == 0
+    finally:
+        torch.set_num_threads(previous_threads)
+
+    assert output.is_file()
+    with rasterio.open(output) as src:
+        predicted = src.read(1)
+    assert np.all(np.isfinite(predicted))
+    assert predicted.min() >= 0.0 and predicted.max() <= 1.0
+
+    report = json.loads(metrics.read_text())
+    assert report["seed"] == 20260922  # the pinned default the sheet relies on
+    assert report["fold"] is None  # full-map mode, not a CV fold
+    assert report["config_sha256"] == hashlib.sha256(config_path.read_bytes()).hexdigest()
+    assert set(report["input_sha256"]) == {"features", "labels", "template"}
+
+    validator = helpers._load_script("validate_submission")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["validate_submission", "--submission", str(output), "--template", paths["template"]],
+    )
+    assert validator.main() == 0

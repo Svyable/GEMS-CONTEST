@@ -1564,3 +1564,18 @@ REJECT) and a full-suite run: 786 passed, 18 skipped. No competition
 data was read; no model trained; no submission made.
 
 2026-11-29 (ChatGPT): AI-generated synthetic ANNA transfer pilot (shared Frontier Lab CPU experiment) and `docs/ANNA_TRANSFER_PILOT.md`. Eight paired seeds, three arms on synthetic faults; no robust gain and no promotion. No competition data, paid compute, real model training or submission; existing queue unchanged.
+
+Step 57 (2026-11-30, VM): `tests/test_final_submission_rehearsal.py`
+(4 tests) plus a composed torch test in `tests/test_training_ml.py`
+were AI-generated with human
+direction from the unclosed endgame gap: steps 54–56 rehearsed
+resumption, skip recovery, and verdict interpretation, but the
+decision sheet's printed final train/validate commands had never
+executed in composed form, and full-map mode (train on all, no
+fold) had no end-to-end test. The rehearsal parses the real-repo
+sheet's NEXT COMMANDS block, pins its paths/flags/output wiring
+and the pinned default seed it relies on, and (torch-gated, CI)
+runs the train command shape on synthetic fixtures through to
+the validate command. Verified by the new tests and a full-suite
+run: 790 passed, 18 skipped. No competition data was read; no
+model trained on this VM; no submission made.

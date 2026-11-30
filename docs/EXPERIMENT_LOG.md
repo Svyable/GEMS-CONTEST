@@ -3866,3 +3866,69 @@ lineament rerun gates, s9–s11/s13 candidate gates, s12 schedule
 compare) now reduce to running this sheet — the promotion arithmetic
 is pre-built and tested. The threshold experiment is still
 unapproved; cash-eligibility gates are Sven's private call.
+
+## 2026-11-30 — Final-submission rehearsal (step 57)
+
+Steps 54/55/56 rehearsed resumption, skip recovery, and verdict
+interpretation, but the last mile had never executed in composed
+form: the exact train/validate commands the decision sheet prints
+for the resolved submission config. The existing end-to-end train
+test (`test_training_ml.py`) covers CV mode (`--fold-map`/`--fold`);
+the sheet's final command runs full-map mode (train on all known
+faults, no fold), which nothing exercised end to end, and the
+printed commands themselves were never checked against the real
+CLIs. `tests/test_final_submission_rehearsal.py` (4 tests) parses
+the real-repo sheet's NEXT COMMANDS block and pins it: every
+referenced script/config path exists; every printed flag is
+accepted by the target CLI (checked against `--help` output, which
+works without torch because the trainer imports torch lazily);
+the validate command targets the file the train command writes;
+no CV fold flags (full-map intent); and the sheet's omission of
+`--seed` rests on the trainer's pinned argparse default
+(20260922). The composed torch test (skips on this VM, runs in
+CI's training-smoke via `tests/test_training_ml.py`) executes the sheet's train
+command shape on synthetic GeoTIFF fixtures with a tiny config
+derived from the resolved incumbent config
+(`configs/reference_unet.yaml`): exit 0, finite [0,1] probability
+raster, metrics JSON recording seed 20260922, `fold: null`,
+config + input SHA256s; the sheet's validate command then accepts
+the output. **No sheet or trainer change was needed — the printed
+commands held as documented on first execution.**
+
+**Tests** (this VM): `790 passed, 18 skipped` (up from 786/18;
+the 4 new CPU tests pass here; the composed torch test skips
+without torch and runs in CI's training-smoke job). `ruff check .` clean; `ruff format` clean
+on the new file. CI for the step-56 push (46294189627) and the
+ANNA research commit (46423552178) completed `success`, so main
+is green. CI for this push is pending.
+
+**Scope notes**: no measured official-data scores — nothing ran
+here beyond the rehearsal, the forecast, and the test suite. No
+competition data was read. No queue change (still 129 tasks);
+gate readiness unchanged (10 gate decisions queued, 1 decided,
+9 pending; 2 manual compares pending). Forecast re-run: silence
+49.6 days, 3.3 days to the 2026-12-03 22:00 UTC safe cutoff,
+drain 9.8 days at the observed 2.86 runs/day — **verdict
+INFEASIBLE, −6.4-day margin (down from −5.5 on 11-29)**. The
+chained sprint from a Nov 30 resume now lands **5 of 11**
+decisions (s7, curved, compare_seed, mumford, steerable —
+steerable decides ~Dec 3, at the cutoff); wavelet is the first
+past the cutoff, down from 6 of 11 from a Nov 29 resume. All 11
+decisions remain individually REACHABLE. No new box commits have
+arrived since the 10-12 baselines, so whether the box resumed is
+still unverified from here; the handoff remains `bash
+scripts/queue/resume_box.sh` on the box. Endgame timing note:
+the final submission train is a single train-on-all run (the
+2026-09-23 full-map-v1 precedent took 416 s on MPS at 20 epochs;
+the reference config is 5 epochs) and `train_full_map.py`
+self-validates its output before returning 0, so even a Dec 3
+verdict leaves time to train + validate — the binding constraint
+is only the CV decisions. Threshold note: the repo metric
+consumes probabilities directly (soft distance-weighted Tversky,
+`src/gems/metric.py`), so the sheet's raw-probability submission
+matches the published-formula implementation; whether to
+threshold the final raster at a LOFO-style cut (spatial CV raw
+0.0963 vs LOFO-calibrated 0.1230) remains the unapproved s21
+decision — flagged here, not implemented. Cash-eligibility
+gates are Sven's private call; uploads remain his per-action
+decision.
