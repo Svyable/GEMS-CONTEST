@@ -252,13 +252,13 @@ def test_final_submission_chain_end_to_end(tmp_path, monkeypatch):
     commands = helpers._sheet_commands()
     resolved_config = helpers._flag_values(commands["ref-b16"]["train"])["--config"]
 
-    truth = np.zeros((96, 128), dtype="uint8")
-    truth[16, 5:100] = truth[80, 5:100] = 1
+    truth = np.zeros((160, 192), dtype="uint8")
+    truth[16, 5:180] = truth[120, 5:180] = 1
     features = np.random.default_rng(3).random((3, *truth.shape), dtype=np.float32)
     profile = {
         "driver": "GTiff",
-        "width": 128,
-        "height": 96,
+        "width": 192,
+        "height": 160,
         "crs": "EPSG:32611",
         "transform": from_origin(300000, 4400000, 100, 100),
     }
@@ -266,7 +266,7 @@ def test_final_submission_chain_end_to_end(tmp_path, monkeypatch):
     for name, data, nodata in [
         ("features", features, None),
         ("labels", truth[None], None),
-        ("template", np.zeros((1, 96, 128), dtype="float32"), np.nan),
+        ("template", np.zeros((1, 160, 192), dtype="float32"), np.nan),
     ]:
         path = tmp_path / f"{name}.tif"
         with rasterio.open(
@@ -278,7 +278,11 @@ def test_final_submission_chain_end_to_end(tmp_path, monkeypatch):
     config = yaml.safe_load((root / resolved_config).read_text())
     config["model"]["encoder_weights"] = None  # No network/checkpoint download.
     config["training"].update(epochs=1, batch_size=2)
-    config["patches"].update(patch_size=64, train_step=64)
+    # Keep patch_size above the trainer's default --overlap (64): the sheet
+    # prints no --overlap, so shrinking the patch to 64 makes the composed
+    # command invalid (overlap must be < patch_size) even though the real
+    # resolved config (patch 128) is fine.
+    config["patches"].update(patch_size=128, train_step=64)
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(config))
 

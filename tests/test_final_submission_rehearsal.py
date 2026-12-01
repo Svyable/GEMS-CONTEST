@@ -11,7 +11,9 @@ which nothing exercised end to end.
 CPU tests (run everywhere): the sheet's printed commands reference
 existing repo paths, use only flags the real CLIs accept, validate the
 file the train command writes, stay in full-map mode, and rely on the
-trainer's pinned default seed (the sheet prints no --seed).
+trainer's pinned default seed (the sheet prints no --seed). The sheet
+also prints no --overlap, so the trainer's default overlap must stay
+below every resolved config's patch_size (the tiling invariant).
 
 The composed torch execution of the sheet's train command shape
 (synthetic fixtures -> validated raster -> validate command) lives
@@ -27,6 +29,8 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -122,3 +126,19 @@ def test_sheet_relies_on_pinned_default_seed():
     source = (ROOT / "scripts" / "train_full_map.py").read_text()
     match = re.search(r'"--seed",\s*type=int,\s*default=(\d+)', source)
     assert match and match.group(1) == "20260922"
+
+
+def test_sheet_overlap_fits_resolved_patch_sizes():
+    # The sheet prints no --overlap, so the trainer's default overlap is
+    # what runs; tiling requires overlap < patch_size for every resolved
+    # config, or the printed final train command fails before training.
+    source = (ROOT / "scripts" / "train_full_map.py").read_text()
+    match = re.search(r'"--overlap",\s*type=int,\s*default=(\d+)', source)
+    assert match, "trainer --overlap default not found"
+    default_overlap = int(match.group(1))
+    for family, pair in _sheet_commands().items():
+        train = _flag_values(pair["train"])
+        overlap = int(train.get("--overlap", default_overlap))
+        config = yaml.safe_load((ROOT / train["--config"]).read_text())
+        patch_size = config["patches"]["patch_size"]
+        assert 0 <= overlap < patch_size, (family, overlap, patch_size)

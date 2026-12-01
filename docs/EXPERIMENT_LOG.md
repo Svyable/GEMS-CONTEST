@@ -3932,3 +3932,48 @@ threshold the final raster at a LOFO-style cut (spatial CV raw
 decision — flagged here, not implemented. Cash-eligibility
 gates are Sven's private call; uploads remain his per-action
 decision.
+
+## 2026-12-01 — Step-57 CI failure fixed: overlap/patch invariant (step 58)
+
+CI for the step-57 push (46433889861) completed `failure`: the composed
+torch test `test_final_submission_chain_end_to_end` crashed in CI's
+training-smoke job with `ValueError: overlap must satisfy 0 <= overlap <
+patch_size`. The test shrank the derived config to `patch_size=64` but ran
+exactly the sheet's train flags, which print no `--overlap` — so the
+trainer's default overlap (64) collided with the shrunken patch. The real
+resolved config (`configs/reference_unet.yaml`, patch 128) is unaffected:
+the sheet's printed command is valid as-is; only the test's tiny-config
+derivation was wrong. Fixed by keeping `patch_size=128` (above the default
+overlap) and enlarging the synthetic fixtures to 160x192, still running
+exactly the sheet's flags. Added a CPU pin to
+`tests/test_final_submission_rehearsal.py`
+(`test_sheet_overlap_fits_resolved_patch_sizes`): the sheet prints no
+`--overlap`, so the trainer's default overlap must stay below every
+resolved config's `patch_size` — the invariant now fails on this VM, not
+only in CI's torch job. Negative control: default overlap 64 vs patch 64
+fails the pin as intended; vs patch 128 passes.
+
+**Tests** (this VM): `791 passed, 18 skipped` (up from 790/18; 1 new CPU
+test; the composed torch test skips without torch and runs in CI's
+training-smoke job). `ruff check .` clean; `ruff format` clean on the
+touched files. CI for the step-57 push (46433889861) is the failure this
+step fixes; CI for this push is pending.
+
+**Scope notes**: no measured official-data scores — nothing ran here
+beyond the fix, the forecast, and the test suite. No competition data was
+read. No queue change (still 129 tasks); gate readiness unchanged (10
+gate decisions queued, 1 decided, 9 pending; 2 manual compares pending).
+Forecast re-run: silence 50.6 days, 2.3 days to the 2026-12-03 22:00 UTC
+safe cutoff, drain 9.8 days at the observed 2.86 runs/day — **verdict
+INFEASIBLE, −7.4-day margin (down from −6.4 on 11-30)**. The chained
+sprint from a Dec 1 resume now lands **4 of 11** decisions (s7, curved,
+compare_seed, mumford — mumford decides ~Dec 3, at the cutoff); steerable
+is the first past the cutoff, down from 5 of 11 from a Nov 30 resume. All
+11 decisions remain individually REACHABLE. No new box commits have
+arrived since the 10-12 baselines, so whether the box resumed is still
+unverified from here; the handoff remains `bash
+scripts/queue/resume_box.sh` on the box. The submittable incumbent
+fallback (`configs/reference_unet.yaml` for all three families, via the
+decision sheet's rehearsed commands) stands even if the box never
+resumes. Threshold experiment (s21) still unapproved; cash-eligibility
+gates are Sven's private call; uploads remain his per-action decision.

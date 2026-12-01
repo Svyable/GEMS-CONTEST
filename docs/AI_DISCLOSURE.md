@@ -1579,3 +1579,17 @@ runs the train command shape on synthetic fixtures through to
 the validate command. Verified by the new tests and a full-suite
 run: 790 passed, 18 skipped. No competition data was read; no
 model trained on this VM; no submission made.
+
+Step 58 (2026-12-01, VM): the fix to `tests/test_training_ml.py`
+(composed final-submission test kept at `patch_size=128` with 160x192
+synthetic fixtures) and the new CPU pin in
+`tests/test_final_submission_rehearsal.py`
+(`test_sheet_overlap_fits_resolved_patch_sizes`) were AI-generated with
+human direction from the step-57 CI failure (run 46433889861): the
+composed test shrank the patch to 64 while the sheet's command relies on
+the trainer's default `--overlap` of 64, violating the tiling invariant
+overlap < patch_size. The real resolved config (patch 128) and the
+sheet's printed commands were verified unaffected. Verified by the new
+test, a negative control (overlap 64 vs patch 64 fails the pin), and a
+full-suite run: 791 passed, 18 skipped. No competition data was read; no
+model trained on this VM; no submission made.
