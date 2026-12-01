@@ -76,8 +76,10 @@ OUT=submissions/final-$TAG.tif
 stage "4/6 train on all known faults -> $OUT"
 mkdir -p submissions
 if [ ! -f "$OUT" ]; then
+  TTA_ARG=""
+  [ -n "${TTA:-}" ] && TTA_ARG="--tta $TTA"
   uv run python scripts/train_full_map.py --features "$FEAT" --labels "$LAB" --template "$TPL" \
-    --config "$CFG" --output "$OUT" --metrics-json "runs/final-$TAG.json"
+    --config "$CFG" --output "$OUT" --metrics-json "runs/final-$TAG.json" $TTA_ARG
 fi
 
 THR=submissions/final-$TAG-thr.tif
