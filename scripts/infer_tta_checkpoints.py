@@ -77,13 +77,20 @@ def infer_with_tta(
     batch_size,
     device,
     tta_mode,
+    stitch_window=None,
+    stitch_min_weight=0.05,
 ):
-    """Run sliding-window inference with TTA using gems.tta module."""
+    """Run sliding-window inference with TTA using gems.tta module.
+
+    ``stitch_window`` selects the overlap-add weights. ``None`` keeps the
+    historical cosine window. ``uniform``, ``hann``, and ``gaussian`` use
+    :func:`gems.tta.make_stitch_window`.
+    """
     import numpy as np
     import torch
 
     from gems.tiling import blend_predictions, extract_patch, generate_windows
-    from gems.tta import predict_with_tta
+    from gems.tta import make_stitch_window, predict_with_tta
 
     windows = generate_windows(
         features.shape[:2],
@@ -113,13 +120,31 @@ def infer_with_tta(
         prob = predict_with_tta(model, patch_tensor, mode=tta_mode_literal)
         all_predictions.append(prob.cpu().numpy()[0])
 
-    # Blend predictions with overlap handling
+    # Blend predictions with overlap handling. The default cosine window is
+    # unchanged unless the caller opts into a Hann or Gaussian stitch.
+    if stitch_window is None:
+        stitch_weights = None
+    elif stitch_window == "uniform":
+        stitch_weights = np.ones((patch_size, patch_size), dtype=np.float64)
+    elif stitch_window in ("hann", "gaussian"):
+        stitch_weights = make_stitch_window(
+            patch_size,
+            patch_size,
+            kind=stitch_window,
+            min_weight=stitch_min_weight,
+        )
+    else:
+        raise ValueError(
+            "stitch_window must be None, 'uniform', 'hann', or 'gaussian', "
+            f"got {stitch_window!r}"
+        )
     blended = blend_predictions(
         features.shape[:2],
         windows,
         all_predictions,
         patch_size=patch_size,
         valid_mask=valid_mask,
+        weights=stitch_weights,
     )
 
     blended = np.nan_to_num(blended, nan=0.0)
@@ -177,6 +202,21 @@ def main() -> int:
         type=int,
         default=64,
         help="Sliding window stride (smaller = more overlap)",
+    )
+    parser.add_argument(
+        "--stitch-window",
+        choices=["uniform", "hann", "gaussian"],
+        default=None,
+        help=(
+            "Overlap-add window for sliding-window seams. "
+            "Omit to keep the existing cosine blend."
+        ),
+    )
+    parser.add_argument(
+        "--stitch-min-weight",
+        type=float,
+        default=0.05,
+        help="Floor for hann/gaussian stitch windows (default: 0.05)",
     )
     parser.add_argument(
         "--batch-size",
@@ -262,6 +302,8 @@ def main() -> int:
             batch_size=args.batch_size,
             device=device,
             tta_mode=args.tta_mode,
+            stitch_window=args.stitch_window,
+            stitch_min_weight=args.stitch_min_weight,
         )
 
         fold_predictions.append(prediction)
@@ -309,6 +351,8 @@ def main() -> int:
         "patch_size": patch_size,
         "num_folds_processed": len(fold_predictions),
         "normalization": normalization,
+        "stitch_window": args.stitch_window,
+        "stitch_min_weight": args.stitch_min_weight,
     }
     metadata_path = out_dir / "tta_metadata.json"
     metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")

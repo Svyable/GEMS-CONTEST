@@ -19,8 +19,19 @@ from __future__ import annotations
 
 from typing import Literal
 
-import torch
-from torch import nn
+import numpy as np
+
+try:
+    import torch
+    from torch import nn
+except ImportError:  # stitch windows do not need torch; dihedral TTA does
+    torch = None
+    nn = None
+
+
+def _require_torch() -> None:
+    if torch is None or nn is None:
+        raise ImportError("torch is required for dihedral test-time augmentation")
 
 
 def apply_dihedral(tensor: torch.Tensor, k: int) -> torch.Tensor:
@@ -38,6 +49,7 @@ def apply_dihedral(tensor: torch.Tensor, k: int) -> torch.Tensor:
     Raises:
         ValueError: If k is not in range [0, 7] or tensor is not 3D/4D.
     """
+    _require_torch()
     if k < 0 or k > 7:
         raise ValueError(f"k must be in range [0, 7], got {k}")
     
@@ -85,6 +97,7 @@ def invert_dihedral(tensor: torch.Tensor, k: int) -> torch.Tensor:
     Raises:
         ValueError: If k is not in range [0, 7] or tensor is not 3D/4D.
     """
+    _require_torch()
     if k < 0 or k > 7:
         raise ValueError(f"k must be in range [0, 7], got {k}")
     
@@ -151,6 +164,7 @@ def predict_with_tta(
     Raises:
         ValueError: If mode is not recognized or x is not 4D.
     """
+    _require_torch()
     if x.ndim != 4:
         raise ValueError(f"x must be 4D (B, C, H, W), got {x.ndim}D")
     
@@ -191,3 +205,60 @@ def predict_with_tta(
     
     # Average all predictions
     return torch.stack(predictions).mean(dim=0)
+
+
+StitchWindow = Literal["uniform", "hann", "gaussian"]
+
+
+def make_stitch_window(
+    height: int,
+    width: int,
+    kind: StitchWindow = "hann",
+    min_weight: float = 0.05,
+) -> np.ndarray:
+    """Return a symmetric 2D overlap-add window of shape ``(height, width)``.
+
+    Sliding-window inference averages overlapping tiles. A flat window leaves
+    a seam wherever a tile edge crosses a thin fault. ``hann`` and ``gaussian``
+    peak at the center and taper to ``min_weight`` at the border, so every
+    pixel keeps a positive weight and no tile drops out of the blend.
+
+    ``uniform`` is a constant window of ones (still ``>= min_weight``). The
+    Hann and Gaussian windows are separable, symmetric under reflection, and
+    affinely scaled so the minimum entry is exactly ``min_weight`` and the
+    maximum entry is 1.
+    """
+    height = _positive_int(height, "height")
+    width = _positive_int(width, "width")
+    if kind not in ("uniform", "hann", "gaussian"):
+        raise ValueError("kind must be 'uniform', 'hann', or 'gaussian'")
+    if not np.isfinite(min_weight) or not 0 < float(min_weight) <= 1:
+        raise ValueError("min_weight must lie in (0, 1]")
+    if kind == "uniform":
+        return np.ones((height, width), dtype=np.float64)
+
+    window = np.outer(_taper_axis(height, kind), _taper_axis(width, kind))
+    low = float(window.min())
+    high = float(window.max())
+    if high <= low:
+        return np.ones((height, width), dtype=np.float64)
+    scaled = (window - low) / (high - low)
+    return (min_weight + (1.0 - min_weight) * scaled).astype(np.float64)
+
+
+def _positive_int(value: int, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise TypeError(f"{name} must be a positive integer")
+    number = int(value)
+    if number <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+    return number
+
+
+def _taper_axis(length: int, kind: str) -> np.ndarray:
+    if length == 1:
+        return np.ones(1, dtype=np.float64)
+    if kind == "hann":
+        return np.hanning(length).astype(np.float64)
+    coords = np.linspace(-1.0, 1.0, length)
+    return np.exp(-0.5 * (coords / 0.45) ** 2)

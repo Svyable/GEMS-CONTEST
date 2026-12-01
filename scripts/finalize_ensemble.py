@@ -11,6 +11,11 @@ Weighted blending uses LOFO (leave-one-fold-out) weight fitting with L2
 regularization toward equal weights to prevent winner-take-all collapse.
 Threshold is calibrated on all five folds' OOF predictions to prevent leakage.
 
+``--blend-mode {prob,logit,power,rank}`` is an opt-in path that fits simplex
+weights in :mod:`gems.ensemble_blend`. ``--calibrate-temp`` additionally
+fits a per-model logit temperature. Omitting both flags keeps the legacy
+``--modes`` behavior unchanged.
+
 Usage:
   finalize_ensemble.py \
     --model name=r18e20,oof=runs/r18e20-spatial-b16,full=submissions/final-r18e20.tif \
@@ -40,6 +45,7 @@ sys.path.insert(0, str(REPO / "src"))
 from gems.calibration import exact_threshold_curve
 from gems.data import sha256_file
 from gems.ensemble import EnsembleMember, load_fold_predictions
+from gems.ensemble_blend import apply_blend, fit_lofo_blend
 from gems.submission import validate_submission
 
 # Default parameters matching score_cv.py
@@ -339,6 +345,202 @@ def sha256_array(data: np.ndarray) -> str:
     return hashlib.sha256(data.tobytes()).hexdigest()
 
 
+def _stitch_oof(member: EnsembleMember, fold_ids: list[int], fold_map: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Paste each fold's OOF probabilities onto the pixels that fold owns."""
+    canvas = np.zeros(fold_map.shape, dtype=np.float64)
+    for fold in fold_ids:
+        mask = valid & (fold_map == fold)
+        prediction = np.asarray(member.fold_predictions[fold], dtype=np.float64)
+        if prediction.shape != fold_map.shape:
+            raise ValueError(f"{member.name} fold {fold} shape does not match the fold map")
+        canvas[mask] = prediction[mask]
+    return canvas
+
+
+def _finalize_lofo_blend(
+    args: argparse.Namespace,
+    members: list[EnsembleMember],
+    model_specs: list[tuple[str, str, str]],
+    full_maps: dict[str, np.ndarray],
+    fold_ids: list[int],
+    truth: np.ndarray,
+    fold_map: np.ndarray,
+    valid: np.ndarray,
+    profile: dict,
+) -> int:
+    """Score and write one opt-in LOFO blend. Legacy ``--modes`` is not used."""
+    if args.calibrate_temp and args.blend_mode != "logit":
+        print("error: --calibrate-temp requires --blend-mode logit", file=sys.stderr)
+        return 1
+
+    print(f"\n=== LOFO blend mode: {args.blend_mode} ===")
+    try:
+        oof = np.stack(
+            [_stitch_oof(member, fold_ids, fold_map, valid) for member in members],
+            axis=0,
+        )
+        fold_masks = [(valid & (fold_map == fold)) for fold in fold_ids]
+        fitted = fit_lofo_blend(
+            oof,
+            truth,
+            fold_masks,
+            mode=args.blend_mode,
+            calibrate_temperature=bool(args.calibrate_temp),
+            power=args.blend_power,
+            alpha=ALPHA,
+            beta=BETA,
+            radius_pixels=RADIUS_PIXELS,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"OOF LOFO score: {fitted.mean_score:.6f} ± {fitted.std_score:.6f} "
+        f"(aggregate {fitted.aggregate_oof_score:.6f})"
+    )
+    names = [member.name for member in members]
+    print(
+        "Full-data weights: "
+        + ", ".join(f"{name}={weight:.3f}" for name, weight in zip(names, fitted.full_data_weights, strict=True))
+    )
+    if args.blend_mode == "logit":
+        print(
+            "Full-data temperatures: "
+            + ", ".join(
+                f"{name}={temp:.3f}" for name, temp in zip(names, fitted.full_data_temperatures, strict=True)
+            )
+        )
+    print(f"Full-data threshold: {fitted.full_data_threshold:.4f}")
+
+    full_stack = []
+    for member in members:
+        raster = np.array(full_maps[member.name], dtype=np.float64, copy=True)
+        raster[~valid] = 0.0
+        full_stack.append(raster)
+    temperatures = fitted.full_data_temperatures if args.blend_mode == "logit" else None
+    blended_full = apply_blend(
+        np.stack(full_stack, axis=0),
+        fitted.full_data_weights,
+        mode=args.blend_mode,
+        temperatures=temperatures,
+        power=args.blend_power,
+    )
+    blended_full = np.clip(blended_full, 0.0, 1.0).astype(np.float32)
+    blended_full[~valid] = np.nan
+    threshold = float(fitted.full_data_threshold)
+    try:
+        thresholded_full = apply_binary_threshold(blended_full, threshold, valid)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    out_prefix = Path(args.out_prefix)
+    out_prefix.parent.mkdir(parents=True, exist_ok=True)
+    continuous_path = str(out_prefix) + ".tif"
+    thresholded_path = str(out_prefix) + "-thr.tif"
+    summary_path = str(out_prefix) + "-summary.json"
+    profile.update(dtype="float32", count=1, nodata=np.nan, compress="deflate")
+
+    print(f"\nWriting {continuous_path}...")
+    with rasterio.open(continuous_path, "w", **profile) as dst:
+        dst.write(blended_full, 1)
+    print(f"Writing {thresholded_path}...")
+    with rasterio.open(thresholded_path, "w", **profile) as dst:
+        dst.write(thresholded_full, 1)
+
+    print("\nValidating outputs...")
+    for path in [continuous_path, thresholded_path]:
+        report = validate_submission(path, args.truth)
+        for warning in report.warnings:
+            print(f"  {Path(path).name} WARNING: {warning}")
+        for error in report.errors:
+            print(f"  {Path(path).name} ERROR: {error}")
+        if report.ok:
+            print(f"  {Path(path).name} OK")
+        else:
+            print(f"  {Path(path).name} FAILED validation", file=sys.stderr)
+            return 1
+
+    inside = blended_full[valid & np.isfinite(blended_full)]
+    inside_thr = thresholded_full[valid & np.isfinite(thresholded_full)]
+    per_fold = {
+        str(fold_ids[index]): {
+            "raw_score": fold.score,
+            "threshold": fold.threshold,
+            "weights": fold.weights.tolist(),
+            "temperatures": fold.temperatures.tolist(),
+        }
+        for index, fold in enumerate(fitted.folds)
+    }
+    summary = {
+        "schema_version": 1,
+        "best_mode": args.blend_mode,
+        "models": [
+            {"name": member.name, "oof_dir": oof_dir, "full_map": full_path}
+            for member, (_, oof_dir, full_path) in zip(members, model_specs, strict=True)
+        ],
+        "per_mode_results": {
+            args.blend_mode: {
+                "mode": args.blend_mode,
+                "oof_lofo": {
+                    "per_fold": per_fold,
+                    "mean": fitted.mean_score,
+                    "std": fitted.std_score,
+                },
+                "threshold": threshold,
+                "threshold_fit_mean": fitted.full_data_score,
+                "aggregate_oof_score": fitted.aggregate_oof_score,
+                "weights_per_fold": {
+                    str(fold_ids[index]): fold.weights.tolist() for index, fold in enumerate(fitted.folds)
+                },
+                "full_data_weights": fitted.full_data_weights.tolist(),
+                "full_data_temperatures": fitted.full_data_temperatures.tolist(),
+                "calibrate_temperature": fitted.calibrate_temperature,
+                "power": fitted.power,
+            }
+        },
+        "lofo": {
+            "mode": args.blend_mode,
+            "mean": fitted.mean_score,
+            "std": fitted.std_score,
+            "aggregate_oof_score": fitted.aggregate_oof_score,
+            "full_data_weights": fitted.full_data_weights.tolist(),
+            "full_data_temperatures": fitted.full_data_temperatures.tolist(),
+            "full_data_threshold": threshold,
+            "full_data_score": fitted.full_data_score,
+        },
+        "threshold": threshold,
+        "positive_fraction_in_valid": float(inside_thr.mean()),
+        "continuous_range": [float(inside.min()), float(inside.max())],
+        "inputs": {
+            "fold_map_sha256": sha256_file(args.fold_map),
+            "truth_sha256": sha256_file(args.truth),
+            "model_full_maps_sha256": {
+                name: sha256_file(full_path) for name, _, full_path in model_specs
+            },
+        },
+        "outputs": {
+            "continuous": {"path": continuous_path, "sha256": sha256_file(continuous_path)},
+            "thresholded": {"path": thresholded_path, "sha256": sha256_file(thresholded_path)},
+        },
+    }
+    print(f"\nWriting {summary_path}...")
+    with open(summary_path, "w") as handle:
+        json.dump(summary, handle, indent=2)
+    print("\n=== Summary ===")
+    print(f"Best mode: {args.blend_mode}")
+    print(f"OOF LOFO score: {fitted.mean_score:.6f}")
+    print(f"Threshold: {threshold:.4f}")
+    print(f"Positive fraction: {summary['positive_fraction_in_valid']:.4f}")
+    print(
+        "Continuous range: "
+        f"[{summary['continuous_range'][0]:.4f}, {summary['continuous_range'][1]:.4f}]"
+    )
+    print(f"Outputs: {continuous_path}, {thresholded_path}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -372,6 +574,26 @@ def main() -> int:
         help="Blending modes to evaluate (default: mean)",
     )
     parser.add_argument(
+        "--blend-mode",
+        choices=["prob", "logit", "power", "rank"],
+        default=None,
+        help=(
+            "Opt-in LOFO blend (prob, logit, power, or rank). "
+            "Omit to keep the legacy --modes path unchanged."
+        ),
+    )
+    parser.add_argument(
+        "--calibrate-temp",
+        action="store_true",
+        help="With --blend-mode logit, fit a per-model temperature on the other folds.",
+    )
+    parser.add_argument(
+        "--blend-power",
+        type=float,
+        default=1.0,
+        help="Exponent gamma for --blend-mode power (default: 1, matching prob).",
+    )
+    parser.add_argument(
         "--min-weight",
         type=float,
         default=0.0,
@@ -397,7 +619,10 @@ def main() -> int:
     if len(args.models) > 8:
         print("error: at most 8 models supported", file=sys.stderr)
         return 1
-    
+    if args.calibrate_temp and args.blend_mode != "logit":
+        print("error: --calibrate-temp requires --blend-mode logit", file=sys.stderr)
+        return 1
+
     model_specs = []
     for spec in args.models:
         try:
@@ -449,7 +674,20 @@ def main() -> int:
             return 1
     
     print(f"Loaded {len(members)} models")
-    
+
+    if args.blend_mode:
+        return _finalize_lofo_blend(
+            args,
+            members,
+            model_specs,
+            full_maps,
+            fold_ids,
+            truth,
+            fold_map,
+            valid,
+            profile,
+        )
+
     # Evaluate each mode
     results = {}
     best_mode = None
