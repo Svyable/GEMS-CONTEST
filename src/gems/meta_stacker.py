@@ -21,7 +21,7 @@ from typing import Literal
 import numpy as np
 from scipy.ndimage import gaussian_filter, maximum_filter
 from scipy.optimize import minimize
-from sklearn.linear_model import LogisticRegression
+from scipy.special import expit
 
 from gems.calibration import exact_threshold_curve
 
@@ -356,13 +356,21 @@ def apply_parametric_decoder(
     return combined
 
 
+@dataclass(frozen=True)
+class LogisticRegressionModel:
+    """Pure scipy L2-regularized logistic regression model."""
+
+    coef: np.ndarray
+    intercept: float
+
+
 def fit_meta_stacker(
     features: np.ndarray,
     labels: np.ndarray,
     sample_weight: np.ndarray | None = None,
     C: float = 1.0,
-) -> LogisticRegression:
-    """Fit L2-regularized logistic regression meta-stacker.
+) -> LogisticRegressionModel:
+    """Fit L2-regularized logistic regression meta-stacker using scipy.optimize.
 
     Args:
         features: Feature array (N, F)
@@ -371,24 +379,81 @@ def fit_meta_stacker(
         C: Inverse regularization strength (smaller = stronger regularization)
 
     Returns:
-        Fitted sklearn LogisticRegression model
+        Fitted LogisticRegressionModel with coef and intercept
     """
-    model = LogisticRegression(
-        penalty="l2",
-        C=C,
-        solver="lbfgs",
-        max_iter=200,
-        class_weight="balanced",
-        random_state=42,
+    n_samples, n_features = features.shape
+    y = np.asarray(labels, dtype=np.float64)
+
+    # Normalize features for better convergence
+    feature_mean = features.mean(axis=0)
+    feature_std = features.std(axis=0) + 1e-8
+    X = (features - feature_mean) / feature_std
+
+    # Balance classes if no sample weights provided
+    if sample_weight is None:
+        n_pos = (y == 1).sum()
+        n_neg = (y == 0).sum()
+        if n_pos > 0 and n_neg > 0:
+            sample_weight = np.where(y == 1, n_samples / (2 * n_pos), n_samples / (2 * n_neg))
+        else:
+            sample_weight = np.ones(n_samples)
+    else:
+        sample_weight = np.asarray(sample_weight, dtype=np.float64)
+
+    # L2-regularized logistic regression objective
+    def objective(params):
+        coef = params[:-1]
+        intercept = params[-1]
+        # Logits
+        z = X @ coef + intercept
+        # Log-loss with sample weights
+        # loss = -mean(w * (y*log(p) + (1-y)*log(1-p)))
+        # Numerically stable version using log(sigmoid(z))
+        log_loss = -np.mean(
+            sample_weight * (y * np.logaddexp(0, -z) - (1 - y) * np.logaddexp(0, z))
+        )
+        # L2 regularization (don't regularize intercept)
+        reg = (0.5 / C) * np.sum(coef**2)
+        return log_loss + reg
+
+    def gradient(params):
+        coef = params[:-1]
+        intercept = params[-1]
+        z = X @ coef + intercept
+        # Predictions
+        p = expit(z)
+        # Gradient of log-loss
+        residual = p - y
+        grad_coef = (sample_weight * residual) @ X / n_samples + (1 / C) * coef
+        grad_intercept = np.mean(sample_weight * residual)
+        return np.concatenate([grad_coef, [grad_intercept]])
+
+    # Initial parameters
+    x0 = np.zeros(n_features + 1)
+
+    # Optimize with L-BFGS-B
+    result = minimize(
+        objective,
+        x0,
+        method="L-BFGS-B",
+        jac=gradient,
+        options={"maxiter": 200, "ftol": 1e-9},
     )
 
-    model.fit(features, labels, sample_weight=sample_weight)
-    return model
+    # Extract and denormalize coefficients
+    coef_normalized = result.x[:-1]
+    intercept_normalized = result.x[-1]
+
+    # Transform back to original feature scale
+    coef = coef_normalized / feature_std
+    intercept = intercept_normalized - np.sum(coef_normalized * feature_mean / feature_std)
+
+    return LogisticRegressionModel(coef=coef, intercept=float(intercept))
 
 
 def predict_meta_stacker(
     features: np.ndarray,
-    model: LogisticRegression,
+    model: LogisticRegressionModel,
     valid_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """Predict calibrated probabilities using the meta-stacker.
@@ -419,8 +484,10 @@ def predict_meta_stacker(
     # Check for NaNs in features
     finite_mask = np.all(np.isfinite(valid_features), axis=1)
     if finite_mask.any():
-        finite_probs = model.predict_proba(valid_features[finite_mask])[:, 1]
-        
+        # Compute logits and probabilities
+        z = valid_features[finite_mask] @ model.coef + model.intercept
+        finite_probs = expit(z)
+
         # Place back into valid positions
         valid_indices = np.where(valid_flat)[0]
         finite_indices = valid_indices[finite_mask]
@@ -442,7 +509,7 @@ class LOFOMetaStackerResult:
     helped_folds_parametric: list[int]
     helped_folds_stacker: list[int]
     final_parametric_params: ParametricDecoderParams | None
-    final_stacker_model: LogisticRegression | None
+    final_stacker_model: LogisticRegressionModel | None
     full_map_parametric_prob: np.ndarray | None
     full_map_stacker_prob: np.ndarray | None
 
