@@ -18,7 +18,8 @@ const clusterColors = {
     architecture: '#ea580c',
     training: '#f59e0b',
     inference: '#8b5cf6',
-    moonshot: '#ec4899'
+    moonshot: '#ec4899',
+    diagnostics: '#10b981'
 };
 
 // Colors for status badges
@@ -59,7 +60,8 @@ function computeLayout() {
         architecture: [],
         training: [],
         inference: [],
-        moonshot: []
+        moonshot: [],
+        diagnostics: []
     };
     
     conceptsData.concepts.forEach(concept => {
@@ -67,7 +69,7 @@ function computeLayout() {
     });
     
     // Arrange clusters in a circle
-    const clusterOrder = ['metric', 'physics', 'architecture', 'training', 'inference', 'moonshot'];
+    const clusterOrder = ['metric', 'physics', 'architecture', 'training', 'inference', 'moonshot', 'diagnostics'];
     const angleStep = (2 * Math.PI) / clusterOrder.length;
     
     clusterOrder.forEach((clusterName, clusterIndex) => {
@@ -362,7 +364,8 @@ function renderGlossary() {
             architecture: 'Model Architectures',
             training: 'Losses & Training',
             inference: 'Inference & Post-Processing',
-            moonshot: 'Moonshots & Frontier'
+            moonshot: 'Moonshots & Frontier',
+            diagnostics: 'Remote-Sensing Diagnostics'
         }[concept.cluster];
         
         return `

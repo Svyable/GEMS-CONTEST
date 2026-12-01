@@ -356,6 +356,74 @@ const conceptsData = {
             evidence: 'Moonshot: inspired by docs/MATH_RESEARCH.md Family 366.',
             reference: 'docs/MATH_RESEARCH.md, docs/OPENAI_MATH_LEADS.md',
             connectedTo: ['distance-tversky', 'distance-kernel-bayes']
+        },
+
+        // ==================== CLUSTER 7: REMOTE-SENSING DIAGNOSTICS ====================
+        {
+            id: 'buffer-stratum-audit',
+            label: 'Buffer-Stratum\nError Audit',
+            cluster: 'diagnostics',
+            status: 'built-ready',
+            intuition: 'Stratifies OOF predictions into Core (d=0), Inner Buffer (0<d≤16px), Outer Buffer (16<d≤32px), Far Background (d>32px) using distance transform.',
+            connection: 'Verifies whether Tversky score gains come from real fault cores or buffer halo. Exact Producer\'s accuracy (recall on core) vs buffered User\'s accuracy.',
+            evidence: 'Built & Ready: src/gems/error_audit.py, scripts/audit_oof_errors.py, 19 unit tests pass',
+            reference: 'src/gems/error_audit.py, tests/test_error_audit.py',
+            connectedTo: ['distance-tversky', 'spatial-cv', 'leak-free-lofo', 'lofo-ensembling']
+        },
+        {
+            id: 'map-area-bias',
+            label: 'Map-Area Bias &\nFold Prevalence',
+            cluster: 'diagnostics',
+            status: 'built-ready',
+            intuition: 'Tracks predicted-to-true fault area ratio (pred/gt) and relative area bias ((pred-gt)/gt) fold-by-fold.',
+            connection: 'Ensures LOFO thresholding doesn\'t silently over- or under-paint fault density on the unseen test region. BU/Olofsson stratified accuracy methodology.',
+            evidence: 'Built & Ready: audit_oof_by_fold() reports area_ratio_mean, area_ratio_std, map_area_bias_mean/std',
+            reference: 'src/gems/error_audit.py, scripts/audit_oof_errors.py',
+            connectedTo: ['distance-tversky', 'leak-free-lofo', 'threshold-tuning', 'lofo-ensembling']
+        },
+        {
+            id: 'producer-user-curves',
+            label: 'Producer\'s vs User\'s\nAccuracy Curves',
+            cluster: 'diagnostics',
+            status: 'built-ready',
+            intuition: 'Plot omission (1 - Producer\'s accuracy = 1 - recall) vs commission (1 - User\'s accuracy = 1 - precision) across thresholds and strata.',
+            connection: 'Standard BU/Olofsson stratified accuracy assessment adapted for geophysical fault detection. Reveals precision-recall trade-offs alongside Tversky.',
+            evidence: 'Built & Ready: sweep_omission_commission() with --threshold-sweep flag',
+            reference: 'src/gems/error_audit.py, scripts/audit_oof_errors.py',
+            connectedTo: ['distance-tversky', 'threshold-tuning', 'buffer-stratum-audit']
+        },
+        {
+            id: 'local-background-residualization',
+            label: 'Local-Background\nResidualization',
+            cluster: 'diagnostics',
+            status: 'moonshot',
+            intuition: 'Spatial analog of CODED\'s harmonic stable-state baseline: subtract multi-scale local Gaussian/plane baselines from geophysical layers to isolate structural breaks.',
+            connection: 'Moonshot: faults are deviations from local background, not global thresholds. Feed residuals (not raw) to structure tensor, LoG, model input.',
+            evidence: 'Moonshot: inspired by Bullock\'s CODED continuous degradation detection (remote-sensing break detection)',
+            reference: 'Planned experiment',
+            connectedTo: ['geophysical-rasters', 'structure-tensor', 'distance-tversky']
+        },
+        {
+            id: 'linear-confounder-suppression',
+            label: 'Linear-Confounder\nSuppression',
+            cluster: 'diagnostics',
+            status: 'moonshot',
+            intuition: 'Diagnose and suppress non-fault linear lookalikes (rivers, ridgelines, survey seams) via multi-channel geophysical agreement and hard-negative weighting.',
+            connection: 'Moonshot: true faults show coordinated multi-channel signatures (gravity + magnetics + conductivity). Rivers show only DEM. Suppress low-agreement edges.',
+            evidence: 'Moonshot: directly inspired by river-edge false positives in remote-sensing disturbance maps (CODED, Landsat)',
+            reference: 'Planned experiment',
+            connectedTo: ['geophysical-rasters', 'hard-negative-mining', 'distance-tversky']
+        },
+        {
+            id: 'subpixel-unmixing',
+            label: 'Sub-Pixel\nGeophysical Unmixing',
+            cluster: 'diagnostics',
+            status: 'moonshot',
+            intuition: 'Decompose multi-band geophysical rasters into physical anomaly/contrast endmembers before segmentation, analogous to Spectral Mixture Analysis + NDFI in CODED.',
+            connection: 'Moonshot: fault-specific geophysical signatures (endmembers) can be isolated from background variations via linear unmixing. Feed unmixed weights to model.',
+            evidence: 'Moonshot: requires endmember extraction (PCA/ICA), physical validation (do faults have consistent multi-band signature?)',
+            reference: 'Planned experiment',
+            connectedTo: ['geophysical-rasters', 'resnet18-unet', 'distance-tversky']
         }
     ]
 };
