@@ -1593,3 +1593,15 @@ sheet's printed commands were verified unaffected. Verified by the new
 test, a negative control (overlap 64 vs patch 64 fails the pin), and a
 full-suite run: 791 passed, 18 skipped. No competition data was read; no
 model trained on this VM; no submission made.
+
+Step 59 (2026-12-01, VM): `scripts/final_day.py` and
+`tests/test_final_day.py` were AI-generated with human direction:
+the final-day runbook composes the step-56 decision sheet, the
+step-57 rehearsed train+validate commands, and a precondition audit
+(config/data/template paths, output dirs, validate-targets-train
+consistency) into one checked Dec 3 sequence, with `--dry-run` and
+a refusal-guarded `--run` mode that hashes the output raster. The
+DrivenData upload remains manual and was not performed. Verified by
+6 new tests and a full-suite run: 797 passed, 18 skipped. No
+competition data was read; no model trained on this VM; no
+submission made.

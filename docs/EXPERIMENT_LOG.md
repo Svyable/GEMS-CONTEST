@@ -3977,3 +3977,52 @@ fallback (`configs/reference_unet.yaml` for all three families, via the
 decision sheet's rehearsed commands) stands even if the box never
 resumes. Threshold experiment (s21) still unapproved; cash-eligibility
 gates are Sven's private call; uploads remain his per-action decision.
+
+## 2026-12-01 — Final-day runbook: one command for the Dec 3 sequence (step 59)
+
+Steps 56–58 rehearsed verdict interpretation, the sheet's exact
+train+validate commands, and the overlap/patch invariant as separate
+links, but on Dec 3 the sequence itself would still be run by hand
+under time pressure. New `scripts/final_day.py` composes it into one
+checked path: it resolves the decision sheet (via
+`verdict_interpretation.interpret`), parses the NEXT COMMANDS block,
+and audits every precondition the printed commands rely on — resolved
+config files, `--features`/`--labels`/`--template` paths, output
+dirs, and that each validate command targets the file its train
+command writes. Modes: default check (named blockers, exit 1 when
+not ready), `--dry-run` (prints commands, executes nothing), and
+`--run --family F` (refuses unless that family's preconditions are
+clean, then executes train+validate, SHA256s the output raster, and
+prints the upload-ready summary; the DrivenData upload stays manual).
+It also prints time-to-cutoff against the 2026-12-03 22:00 UTC safe
+cutoff and the ~7-minute train budget. On this VM the check names
+exactly the expected blockers (box-side `data/raw/*` and the
+`submissions/` dir, never committed) — on the box those resolve.
+
+**Tests** (this VM): `797 passed, 18 skipped` (up from 791/18; 6 new
+tests in `tests/test_final_day.py`: real sheet parses all three
+families, real-repo check names missing box data without crashing,
+synthetic root is clean, validate-must-target-train-output, `--run`
+refuses on blockers, `--dry-run` executes nothing). `ruff check .`
+clean; `ruff format` clean on the touched files.
+
+**Scope notes**: no measured official-data scores — nothing ran here
+beyond the runbook check, the forecast, and the test suite. No
+competition data was read. No queue change (still 129 tasks); gate
+readiness unchanged (10 gate decisions queued, 1 decided, 9 pending;
+2 manual compares pending). Forecast re-run: silence 50.6 days, 2.3
+days to the 2026-12-03 22:00 UTC safe cutoff, drain 9.8 days at the
+observed 2.86 runs/day — **verdict INFEASIBLE, −7.5-day margin (down
+from −7.4 earlier today)**. The chained sprint from a Dec 1 resume
+still lands **4 of 11** decisions (s7, curved, compare_seed, mumford
+— mumford decides ~Dec 3, at the cutoff); steerable is first past the
+cutoff. No new box commits have arrived since the 10-12 baselines,
+so whether the box resumed (Sven confirmed Nov 30 he is resuming it)
+is still unverified from here; the handoff remains `bash
+scripts/queue/resume_box.sh` on the box, then `queue_progress.py` to
+watch decisions land, `verdict_interpretation.py` to call them, and
+now `final_day.py --run --family <F>` for the Dec 3 submission
+itself. The submittable incumbent fallback
+(`configs/reference_unet.yaml` for all three families) stands even if
+the box never resumes. Threshold experiment (s21) still unapproved;
+uploads remain Sven's per-action decision.
