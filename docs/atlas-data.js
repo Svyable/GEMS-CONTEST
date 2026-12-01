@@ -424,6 +424,74 @@ const conceptsData = {
             evidence: 'Moonshot: requires endmember extraction (PCA/ICA), physical validation (do faults have consistent multi-band signature?)',
             reference: 'Planned experiment',
             connectedTo: ['geophysical-rasters', 'resnet18-unet', 'distance-tversky']
+        },
+
+        // ==================== CLUSTER 8: STRUCTURAL SETTING, ROBUST BREAKS & RIDGE THINNING ====================
+        {
+            id: 'fault-interaction-zones',
+            label: 'Fault Interaction\nZones (FSS)',
+            cluster: 'structural-thinning',
+            status: 'moonshot',
+            intuition: 'Great Basin permeability clusters in fault interaction zones, not on the middle of a range-front fault. Faulds & Hinz (2015, World Geothermal Congress; Nevada Bureau of Mines and Geology) found, among ~250 categorized fields, step-overs/relay ramps ~32%, terminations with horsetails 25%, intersections 22%, and mid-segment range-front faults ~1%. Faulds, Coolbaugh & Hinz (2021, NBMG Report 58) inventory those Nevada settings. Faulds et al. (Stanford Geothermal Workshop 2026) still rank step-overs first: ~39.6% of more than 1,430 mapped favorable-structural-setting polygons, ~27.5% of 403 known systems (≥37°C), and ~34% of ≥120°C training sites, against major normal-fault segments of ~0.6–2.2%.',
+            connection: 'A soft strike prior, not a hard mask. N- to NE-striking faults (N0°E–N60°E) are the primary control for ~75% of fields, and the northwest Great Basin mode is NNE, orthogonal to extension (Faulds & Hinz 2015, citing Coolbaugh et al. 2002 and Faulds et al. 2004). Many NNE faults are barren, so strike only reweights discovery hypotheses. In the Nevada play-fairway local-permeability index, structural setting is 2× and slip-and-dilation tendency is 0.3×, because the tendency correlates weakly once most Quaternary faults are already well oriented (Faulds et al., DOE DE-EE0006731). New-fault labels may be continuations, splays, or parallel strands of a known system, which is exactly this geometry.',
+            evidence: 'Literature prior, not a GEMS score. Faulds & Hinz 2015 (WGC): step-overs ~32%, terminations/horsetails 25%, intersections 22%, range-front ~1%; N0°E–N60°E faults control ~75% of fields. NBMG Report 58 (Faulds, Coolbaugh & Hinz 2021). Faulds et al. SGW 2026: step-overs ~39.6% of mapped FSS polygons. Play-fairway local permeability uses 2× structural setting and 0.3× slip-and-dilation tendency (DOE DE-EE0006731). None of these frequencies is a measured Tversky gain.',
+            reference: 'docs/COMPETITION.md',
+            connectedTo: ['distance-tversky', 'fault-holdout-cv', 'spectral-geometric-priors', 'oriented-ridge-nms']
+        },
+        {
+            id: 'dem-wash-shoreline-fp',
+            label: 'DEM Wash &\nShoreline FPs',
+            cluster: 'structural-thinning',
+            status: 'moonshot',
+            intuition: 'Detrended elevation and its slope are official 100 m bands. Alluvial washes, Lake Lahontan and Lake Bonneville shorelines, and survey seams can imitate a scarp in elevation while gravity and magnetics stay continuous. A fault worth scoring should be a potential-field break, not a topographic edge alone.',
+            connection: 'These lookalikes spend false-positive mass in the distance-weighted Tversky denominator (alpha 0.2) without raising matched truth. They are the DEM-specific case of linear confounders: a wash or paleoshoreline fails a multi-band break test even when the elevation step is sharp. No Lahontan/Bonneville mask is in the repo.',
+            evidence: 'Moonshot. Official stack lists detrended elevation and slope (docs/COMPETITION.md). cross_channel_break_agreement in src/gems/spatial_coded.py already down-weights single-channel edges (rivers, survey seams) and does not encode pluvial shorelines. No measured false-positive rate for these landforms is claimed.',
+            reference: 'src/gems/spatial_coded.py',
+            connectedTo: ['linear-confounder-suppression', 'geophysical-rasters', 'multiband-chi2-break']
+        },
+        {
+            id: 'anisotropic-robust-background',
+            label: 'Robust Anisotropic\nBackground',
+            cluster: 'structural-thinning',
+            status: 'moonshot',
+            intuition: 'A fault scarp must not set its own local mean or scale. The current Spatial-CODED residual uses an isotropic Gaussian mean and Gaussian standard deviation, so the scarp leaks into μ and σ and shrinks its own z-score. The proposed background is strike-elongated (long along the structure-tensor strike, short across strike) and two-pass: a first pass flags outliers, and the second estimates μ and scale with those pixels withheld.',
+            connection: 'Robust scale is max(1.4826·MAD, IQR/1.349) with a positive floor so a flat window cannot explode the z-score. Residuals from that background are the input to the multi-band break test. This extends local_background_residual and multiscale_break_contrast; it is not a replacement and has no scored ablation.',
+            evidence: 'Moonshot on top of src/gems/spatial_coded.py (isotropic Gaussian only). Structure-tensor strike comes from src/gems/lineament.py. No MAD/IQR background is implemented. Inspired by Zhu & Woodcock CCDC (2014) and Zhu et al. COLD (2020), which keep the stable state out of the disturbance estimate.',
+            reference: 'src/gems/spatial_coded.py',
+            connectedTo: ['local-background-residualization', 'structure-tensor', 'multiband-chi2-break']
+        },
+        {
+            id: 'multiband-chi2-break',
+            label: 'Multi-Band χ²\nBreak',
+            cluster: 'structural-thinning',
+            status: 'moonshot',
+            intuition: 'Confirm a break only when DEM, gravity, and magnetics jump together. On the robust residual vector r, the regularized Mahalanobis statistic is D² = rᵀ (Σ + εI)⁻¹ r. A pixel is a candidate when D² exceeds the chi-square critical value at probability 0.99 with degrees of freedom equal to the channel count.',
+            connection: 'Spatial analog of COLD, not a copy of its clock. Zhu et al. (2020, Remote Sensing of Environment) confirm a disturbance at chi-square probability 0.99, over six consecutive clear observations, with mean included angle below 45°. Here the count k is consecutive pixels along strike, and the 45° test is the step from pixel to pixel versus local strike. k is not tuned. CCDC (Zhu & Woodcock 2014) is the predecessor that used three consecutive observations. A DEM-only shoreline fails this test because gravity and magnetics do not move.',
+            evidence: 'Moonshot. The repo has per-channel z-scores and a gradient-agreement fraction (cross_channel_break_agreement), not a regularized Mahalanobis gate and not an along-strike run-length. No GEMS omission or commission number is claimed for this test. COLD operating point: p = 0.99, six consecutive observations, mean included angle below 45° (Zhu et al. 2020).',
+            reference: 'src/gems/spatial_coded.py',
+            connectedTo: ['subpixel-unmixing', 'distance-tversky', 'oriented-ridge-nms']
+        },
+        {
+            id: 'oriented-ridge-nms',
+            label: 'Oriented Ridge\nThinning / NMS',
+            cluster: 'structural-thinning',
+            status: 'moonshot',
+            intuition: 'After dual-threshold hysteresis, non-maximum suppression along the across-strike normal keeps a 1-pixel skeleton. The normal is the major eigenvector of the structure tensor (dominant gradient direction). A pixel survives only when its ridge response is the maximum along that normal, so parallel relay-ramp and horsetail strands are not dilated into one blob.',
+            connection: 'The metric pays credit out to 3 pixels, but glued strands spend false-positive mass between traces that should stay separate. Isotropic Zhang–Suen thinning (src/gems/curved_continuation.py) and component pruning do not consult strike. Wu et al. FaultSeg3D (Geophysics, 2019) compare a fault-probability volume with thinned fault likelihood (Hale 2013; Wu & Hale 2016); this node is that thinning step, not a claim that the FaultSeg U-Net itself runs NMS.',
+            evidence: 'Moonshot. Hysteresis and small-component pruning are implemented in src/gems/postprocess.py (PR #54) and are not yet adopted on a scored LOFO gain. Structure-tensor orientation is in src/gems/lineament.py and was ruled out as an input feature. No oriented NMS routine is in the repo.',
+            reference: 'src/gems/postprocess.py',
+            connectedTo: ['hysteresis-dual-threshold', 'skeleton-recall', 'steerable-filters']
+        },
+        {
+            id: 'soft-triangular-supervision',
+            label: 'Soft Triangular\nSupervision',
+            cluster: 'structural-thinning',
+            status: 'proven-win',
+            intuition: 'Labels are 1 pixel wide. The official score uses a triangular kernel of radius 3 pixels (300 m at 100 m): weight w(d) = max(1 − d/3, 0), and matched truth at label pixel g is the max of p(x)·w(d(x,g)) for d ≤ 3. Training on hard 1-pixel overlap does not supply that neighborhood gradient.',
+            connection: 'src/gems/distance_tversky.py supervises with that same kernel (core-only contributions, 3-pixel context halo, no wraparound) blended with ordinary Tversky. That is the scored distance-weighted loss, not a new trial: r18e20dt spatial LOFO 0.1550. An auxiliary distance-to-fault head is optional and is not a separate trained output; distance maps currently reweight the loss rather than adding a second head.',
+            evidence: 'Same measured result as Distance-Weighted Tversky Loss: r18e20dt spatial LOFO 0.1550 (PR #49). Kernel defaults radius_pixels = 3 in src/gems/metric.py and src/gems/distance_tversky.py. No additional score is claimed for an auxiliary head.',
+            reference: 'src/gems/distance_tversky.py',
+            connectedTo: ['distance-weighted-loss', 'buffer-stratum-audit', 'resnet18-unet', 'oriented-ridge-nms']
         }
     ]
 };

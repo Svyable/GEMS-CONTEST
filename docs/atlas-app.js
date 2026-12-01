@@ -19,7 +19,8 @@ const clusterColors = {
     training: '#f59e0b',
     inference: '#8b5cf6',
     moonshot: '#ec4899',
-    diagnostics: '#10b981'
+    diagnostics: '#10b981',
+    'structural-thinning': '#be123c'
 };
 
 // Colors for status badges
@@ -61,7 +62,8 @@ function computeLayout() {
         training: [],
         inference: [],
         moonshot: [],
-        diagnostics: []
+        diagnostics: [],
+        'structural-thinning': []
     };
     
     conceptsData.concepts.forEach(concept => {
@@ -69,7 +71,7 @@ function computeLayout() {
     });
     
     // Arrange clusters in a circle
-    const clusterOrder = ['metric', 'physics', 'architecture', 'training', 'inference', 'moonshot', 'diagnostics'];
+    const clusterOrder = ['metric', 'physics', 'architecture', 'training', 'inference', 'moonshot', 'diagnostics', 'structural-thinning'];
     const angleStep = (2 * Math.PI) / clusterOrder.length;
     
     clusterOrder.forEach((clusterName, clusterIndex) => {
@@ -365,7 +367,8 @@ function renderGlossary() {
             training: 'Losses & Training',
             inference: 'Inference & Post-Processing',
             moonshot: 'Moonshots & Frontier',
-            diagnostics: 'Remote-Sensing Diagnostics'
+            diagnostics: 'Remote-Sensing Diagnostics',
+            'structural-thinning': 'Structural Setting, Robust Breaks & Ridge Thinning'
         }[concept.cluster];
         
         return `
