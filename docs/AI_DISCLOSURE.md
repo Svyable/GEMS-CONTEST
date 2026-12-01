@@ -1620,3 +1620,14 @@ new tests (including a pin that the watcher's resolved configs match
 the real decision sheet) and a full-suite run: 807 passed, 18
 skipped. No competition data was read; no model trained on this VM;
 no submission made.
+
+Step 61 (2026-12-01, VM): `scripts/final_sprint.sh`,
+`scripts/finalize_threshold.py`, `scripts/final_sprint_summary.py`,
+`docs/FINAL_SUBMISSION_RUNBOOK.md` and their tests
+(`tests/test_finalize_threshold.py`, `tests/test_final_sprint.py`) were
+AI-generated (Claude) at Sven's direction to get the strongest validated
+entry ready before the 2026-12-03 cutoff. They reuse the existing fold
+trainer, scorer, LOFO calibration and validator; the new logic is an
+all-folds exact threshold fit, a degenerate-output guard, and an
+incumbent comparison with SHA256 protocol checks. Verified by CI; no
+competition data was read, no model trained on this VM, no submission made.

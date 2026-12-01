@@ -4078,3 +4078,48 @@ box, then `queue_progress.py` to watch decisions land,
 incumbent fallback (`configs/reference_unet.yaml` for all three
 families) stands even if the box never resumes. Threshold experiment
 (s21) still unapproved; uploads remain Sven's per-action decision.
+
+## 2026-12-01 — Final sprint: one-command Mac run for the submission pick (step 61)
+
+The box queue cannot land its decisions before the 2026-12-03 22:00 UTC
+safe cutoff, so the final pick rests on already-measured evidence plus one
+honest confirmation run on the training Mac (MPS; the 2026-09-23 runs took
+~7 min per 20-epoch train there). Strongest measured lead: the 20-epoch
+ResNet-18 U-Net recipe (`configs/resnet18_fold0.yaml`) scored **0.1478** on
+spatial fold 0 vs the reference U-Net's **0.1031** on the same fold
+(buffer 16, fold-pure normalization) — +0.045, ~4.5× the reference's fold
+std, but one fold and one seed. Strongest post-processing lead: the LOFO
+threshold lifted the reference on all 5 spatial folds (raw 0.0963 →
+calibrated 0.1230), and on average on the fault and trace views.
+
+Relation to step 59: `scripts/final_day.py` executes the decision sheet's
+resolved config (the reference U-Net); this sprint measures the 20-epoch
+alternative first and falls back to that same reference config.
+
+**What was added** (CPU-only, this VM; no training, no competition data):
+- `scripts/final_sprint.sh`: resumable one-command sprint — input and
+  fold-map SHA256 checks against the committed incumbent protocol, 5-fold
+  spatial CV at buffer 16 via the existing `train_folds.sh`/`score_view.sh`
+  wrappers (macOS: fakes the Linux-only `/proc/meminfo` memory gate),
+  optional fault view (`FAULT=1`), train-on-all, all-folds threshold,
+  template validation of both rasters, SHA256s, decision summary.
+- `scripts/finalize_threshold.py`: fits one cut maximizing the mean exact
+  fit over all spatial folds (same candidate set as
+  `lofo_calibrate_view.py`) and binarizes the full map with `>=`, NaN kept
+  outside the valid region; refuses a constant (degenerate) result.
+- `scripts/final_sprint_summary.py`: candidate vs committed ref-b16 —
+  CLEAR WIN only if the pooled spatial delta beats 1.5 × the larger fold
+  std (the gate margin at one trial); hard error on fold-map/truth SHA256
+  mismatch; threshold helped-folds count.
+- `docs/FINAL_SUBMISSION_RUNBOOK.md`: commands, decision table, fallbacks
+  (reference config rerun; the validated 2026-09-23 `full-map-v1.tif`).
+- Tests: `tests/test_finalize_threshold.py` (5),
+  `tests/test_final_sprint.py` (7, incl. pins locked to the committed
+  incumbent's fold-map/labels SHA256).
+
+**Scope notes**: no measured official-data scores here; tests were not run
+on this VM (the session's package index access for PyTorch was blocked and
+installs were not authorized), so CI is the check. The spatial-only
+selection is a deadline compromise: the repo gate wants three comparable
+views; `FAULT=1` restores one non-regression safeguard. Uploads, rule
+acceptance and cash-eligibility certification remain Sven's.
