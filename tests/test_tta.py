@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from gems.tta import TtaMode, apply_dihedral, invert_dihedral, predict_with_tta
+from gems.tta import apply_dihedral, invert_dihedral, predict_with_tta
 
 
 class TestDihedralTransforms:
@@ -137,7 +136,7 @@ class MockSegmentationModel(nn.Module):
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return logits with a spatial pattern."""
-        B, C, H, W = x.shape
+        B, _C, H, W = x.shape
         
         if self.deterministic:
             # Create a simple spatial pattern: gradient from top-left to bottom-right

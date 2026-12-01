@@ -269,7 +269,6 @@ def main() -> int:
         import torch
         from segmentation_models_pytorch import Unet
         from torch import optim
-        from torch.nn import functional
         from torch.utils.data import DataLoader, Dataset
         from torchvision import tv_tensors
         from torchvision.transforms import v2
