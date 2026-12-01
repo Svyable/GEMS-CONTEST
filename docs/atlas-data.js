@@ -274,7 +274,7 @@ const conceptsData = {
             status: 'proven-win',
             intuition: 'Blend predictions from multiple models. Leave-one-fold-out weight fitting prevents leakage. Mean blend simplest.',
             connection: '50/50 mean (r18e20 + r18e20dt): spatial LOFO 0.1613 (baseline 0.1230, +0.0383). Helped 5/5 folds.',
-            evidence: 'ens_r18_r18dt_mean: 0.1613 LOFO, helped 5/5 folds. Best measured result.',
+            evidence: 'ens_r18_r18dt_mean: 0.1613 LOFO, helped 5/5 folds. The later 4-model logit blend is 0.1767 (PR #61).',
             reference: 'src/gems/ensemble.py, scripts/build_ensemble.py, PR #53',
             connectedTo: ['distance-tversky', 'resnet18-unet', 'leak-free-lofo']
         },
@@ -475,10 +475,10 @@ const conceptsData = {
             id: 'oriented-ridge-nms',
             label: 'Oriented Ridge\nThinning / NMS',
             cluster: 'structural-thinning',
-            status: 'moonshot',
+            status: 'built-ready',
             intuition: 'After dual-threshold hysteresis, non-maximum suppression along the across-strike normal keeps a 1-pixel skeleton. The normal is the major eigenvector of the structure tensor (dominant gradient direction). A pixel survives only when its ridge response is the maximum along that normal, so parallel relay-ramp and horsetail strands are not dilated into one blob.',
             connection: 'The metric pays credit out to 3 pixels, but glued strands spend false-positive mass between traces that should stay separate. Isotropic Zhang–Suen thinning (src/gems/curved_continuation.py) and component pruning do not consult strike. Wu et al. FaultSeg3D (Geophysics, 2019) compare a fault-probability volume with thinned fault likelihood (Hale 2013; Wu & Hale 2016); this node is that thinning step, not a claim that the FaultSeg U-Net itself runs NMS.',
-            evidence: 'Moonshot. Hysteresis and small-component pruning are implemented in src/gems/postprocess.py (PR #54) and are not yet adopted on a scored LOFO gain. Structure-tensor orientation is in src/gems/lineament.py and was ruled out as an input feature. No oriented NMS routine is in the repo.',
+            evidence: 'Implemented in src/gems/postprocess.py as oriented_ridge_nms and postprocess_hysteresis_nms (PR #62), with the leak-free sweep in scripts/tune_ridge_nms.py. Hysteresis and small-component pruning landed in PR #54. redilate_radius 0 keeps a 1-pixel crest. No scored LOFO gain is claimed. The public skeleton numbers are on the Cluster 9 node. Structure-tensor coherence as an input feature remains ruled out.',
             reference: 'src/gems/postprocess.py',
             connectedTo: ['hysteresis-dual-threshold', 'skeleton-recall', 'steerable-filters']
         },
@@ -492,6 +492,77 @@ const conceptsData = {
             evidence: 'Same measured result as Distance-Weighted Tversky Loss: r18e20dt spatial LOFO 0.1550 (PR #49). Kernel defaults radius_pixels = 3 in src/gems/metric.py and src/gems/distance_tversky.py. No additional score is claimed for an auxiliary head.',
             reference: 'src/gems/distance_tversky.py',
             connectedTo: ['distance-weighted-loss', 'buffer-stratum-audit', 'resnet18-unet', 'oriented-ridge-nms']
+        },
+
+        // ==================== CLUSTER 9: FRONTIER EXTERNAL DATA & 1-PX TOPOLOGY ====================
+        // 16 cross-cluster edges: Cluster 8 (Wu/Faulds/Zhu), Cluster 7 (Bullock audit),
+        // ensembles/CV (lofo-ensembling, spatial-cv, fault-holdout-cv, leak-free-lofo),
+        // and Clusters 1–2 (metric and geology). Six internal edges keep the filtered cluster linked.
+        {
+            id: 'cv-lb-zero-buffer',
+            label: 'CV vs LB Scale\n& Zero-Buffer Mask',
+            cluster: 'frontier',
+            status: 'verified',
+            intuition: 'Local spatial LOFO and the live leaderboard are different tasks. src/gems/metric.py scores the official Distance-Weighted Tversky formula (α=0.2, β=0.8, triangular radius R=3 px = 300 m). Our best local number, 0.1767, is spatial leave-one-fold-out on held-out known USGS/INGENIOUS faults. The leaderboard scores only new expert-mapped faults.',
+            connection: 'DrivenData thread 11516 (https://community.drivendata.org/t/11516): the known-fault mask is pixel-exact, identical to the training labels, in both rounds. A predicted pixel next to a known fault is fully penalized when it is far from new-fault truth. Thread 11516 also says a new-fault pixel can lie within 300 m of a known trace (a correction or modification). Thread 11536 (https://community.drivendata.org/t/11536): a new fault is any pixel not already in USGS/INGENIOUS, including a continuation, splay, or parallel strand. Known-fault prevalence in our raster is 60,894 pixels, 1.18% of 5,164,312 valid pixels (docs/AI_DISCLOSURE.md).',
+            evidence: 'Status: Verified / Active. Metric identity is the code default in src/gems/metric.py, not a new fit. Local CV 0.1767 is ens_w1_4model_logit spatial LOFO (PR #61). Public leaderboard snapshot, Dec 1, 2026, 4:30 PM CT, is not a local CV score: #1 xiaofanhu 0.4867, #2 jataware-corp 0.4733, #3 dostrelic 0.4534, #4 damek 0.4525, #5 Mil2mi 0.4504, #12 Zanskar_Geothermal 0.4309, #50 0.4125, organizer baseline 0.0387. syntropydigital/gems-eval reports the same 0.0387 baseline on the board and a 0.305 random-patch local score for a map that redrew known faults.',
+            reference: 'src/gems/metric.py',
+            connectedTo: ['spatial-cv', 'fault-holdout-cv', 'buffer-stratum-audit', 'known-fault-halo', 'dinkelbach-hard-01']
+        },
+        {
+            id: 'one-px-ridge-nms',
+            label: '1-px Skeleton\n& Ridge NMS',
+            cluster: 'frontier',
+            status: 'built-ready',
+            intuition: 'The public syntropydigital/gems-eval harness (https://github.com/syntropydigital/gems-eval) measured, on its own held-out-segment protocol, raw probabilities 0.088, then a top-2% binary map 0.106, then a 1-px skeleton of the top 5% at 0.132. The README states that lift as +49%. Putting a 3 px band back around the skeleton lost score. Those figures are their internal protocol (they exclude a 3 px buffer around retained known faults). They are not our spatial LOFO and not a DrivenData leaderboard score.',
+            connection: 'The same thinning point Wu et al. make for FaultSeg3D: a thick probability band spends false-positive mass the triangular kernel does not pay back, because matched truth at each label pixel is a max over the kernel. PR #62 implements that step for our maps: oriented_ridge_nms keeps the crest along the across-strike normal after hysteresis, and redilate_radius 0 leaves the 1-pixel crest. It is queued for Window 1 assembly. No LOFO gain is claimed for the routine.',
+            evidence: 'Status: Implemented (PR #62) / Queued for Window 1 assembly. Code: src/gems/postprocess.py (oriented_ridge_nms, postprocess_hysteresis_nms) and scripts/tune_ridge_nms.py. Public comparison: https://github.com/syntropydigital/gems-eval (EfficientNet-B3 25 ep held-out DTI 0.088; skeleton of top 5% 0.132). Our spatial LOFO numbers are unchanged.',
+            reference: 'src/gems/postprocess.py',
+            connectedTo: ['oriented-ridge-nms', 'soft-triangular-supervision', 'cv-lb-zero-buffer', 'dinkelbach-hard-01']
+        },
+        {
+            id: 'dinkelbach-hard-01',
+            label: 'Dinkelbach Hard\n0/1 Binarization',
+            cluster: 'frontier',
+            status: 'active',
+            intuition: 'munimtechnologies/gems-fault-mapping (https://github.com/munimtechnologies/gems-fault-mapping) and the write-up at https://dev.to/munimv2/what-the-doe-gems-prize-metric-actually-rewards-and-a-free-local-scorer-4054 argue that hard 0/1 maps are near-optimal for Distance-Weighted Tversky. Dinkelbach on the ratio marks a pixel when its probability exceeds 0.2 times the target score (α=0.2, β=0.8). At a target of 0.4 that cutoff is 0.08. Soft probability spread pays the false-positive term on every off-trace pixel.',
+            connection: 'Our measured hard decision is the LOFO logit blend in src/gems/ensemble_blend.py (PR #61): spatial LOFO mean 0.1767, full-data threshold 0.3915, weights r18e20 0.2, r18e20dt 0.2, cnxv2e15 0.4, cnxv2e15dt 0.2, temperatures left at 1. That threshold was swept on known-fault folds. It is not the Dinkelbach cutoff for 0.1767, and we have not scored a Dinkelbach-threshold submission. Window 1–3 assembly can apply the hard 0/1 rule after the logit blend and the 1-px ridge thin.',
+            evidence: 'Status: Active for Window 1–3 submissions. Verified local score remains 0.1767 (ens_w1_4model_logit). The 0.2 × score rule is the public write-up, not a number we have submitted. The 4-model temperature grid (~3.2 h) stayed deferred past the Dec 1, 6:00 PM CT Window 1 cutoff.',
+            reference: 'src/gems/ensemble_blend.py',
+            connectedTo: ['lofo-ensembling', 'leak-free-lofo', 'distance-tversky']
+        },
+        {
+            id: 'lidar-3dep-10m',
+            label: '10 m 3DEP Lidar\nDerivatives',
+            cluster: 'frontier',
+            status: 'in-progress',
+            intuition: 'New-fault labels were drawn on the 1 m GeoDAWN/3DEP lidar the competition distributes (docs/COMPETITION.md). Hermant, Kiersnowski & Bellanger (Stanford Geothermal Workshop 2025, https://pangea.stanford.edu/ERE/db/GeoConf/papers/SGW/2025/Hermant.pdf) trained on ~10 m USGS 3DEP elevation, slope only where that elevation is lidar-derived, and Sentinel-2 B8A near-infrared resampled to 10 m. Their labels used a 50 m buffer on 10 m pixels.',
+            connection: 'Wave 3 track GEM-19, in progress, builds multi-azimuth hillshades, slope, profile curvature, TPI/openness, and 10 m structure-tensor coherence on 10 m 3DEP DEMs, then aggregates onto the 100 m contest grid with scarp-preserving p95 and max summaries. A wash or paleoshoreline that is only an elevation step still fails the multi-band break test. No CV score exists for these channels.',
+            evidence: 'Status: In Progress (Wave 3). No local CV and no leaderboard score. The fetch and raster code are not on main. Hermant et al. 2025 is the published 10 m lidar + slope + Sentinel-2 NIR precedent. Official detrended elevation and slope remain the 100 m bands already in the feature stack.',
+            reference: 'docs/SOURCES.md',
+            connectedTo: ['geophysical-rasters', 'dem-wash-shoreline-fp', 'multiband-chi2-break', 'macrostrat-map-faults']
+        },
+        {
+            id: 'macrostrat-map-faults',
+            label: 'Macrostrat Faults\nCC BY 4.0',
+            cluster: 'frontier',
+            status: 'in-progress',
+            intuition: 'The Dec 1 leaderboard snapshot places jataware-corp at #2 with 0.4733. That entry is the DARPA CriticalMAAS team (https://github.com/DARPA-CRITICALMAAS), whose public work extracts features from published geologic maps. External data is encouraged when we hold the rights for competition use and sponsor evaluation (docs/STRATEGY.md). Macrostrat (https://macrostrat.org/about, tiles at https://tiles.macrostrat.org/) licenses its integrated geologic-map services CC BY 4.0 and asks for attribution to Macrostrat and the original map sources.',
+            connection: 'Wave 3 track GEM-20, in progress, fetches Macrostrat type=fault lines that extend past USGS Qfaults, rasterizes them on the 100 m grid, drops pixels that are already known faults, and applies the 3 px metric decay. Those lines are a bedrock prior for interaction zones and tip extensions. They are not hidden labels. Provenance goes in docs/EXTERNAL_DATA_LEDGER.md before any training run. The ledger row is not on main yet. No CV score exists.',
+            evidence: 'Status: In Progress (Wave 3). License check: Macrostrat states CC BY 4.0 on https://macrostrat.org/about. Leaderboard rank #2 / 0.4733 is the Dec 1, 4:30 PM CT snapshot, not our score. CriticalMAAS repository uncharted-ta1 describes automated extraction and georeferencing of geologic maps.',
+            reference: 'docs/STRATEGY.md',
+            connectedTo: ['fault-interaction-zones', 'distance-transform', 'known-fault-halo']
+        },
+        {
+            id: 'known-fault-halo',
+            label: 'Known-Fault Halo\nvs Final Round',
+            cluster: 'frontier',
+            status: 'guardrail',
+            intuition: 'Known-fault pixels (1.18% of the valid raster) are masked with zero buffer, and thread 11516 allows new-fault truth within 300 m of those traces. A 1–2 px ring can therefore catch real re-traces and tip extensions. The same ring is a full false positive wherever no new-fault pixel exists: the organizer said the buffer does not apply to known faults. Dec 1 reconnaissance saw roughly 60 public entries packed in a 0.40–0.43 band. A halo is one plausible contributor to that pack. It is not a measured attribution.',
+            connection: 'Final-round prizes are paid after experts revise the new-fault labels. A ring that only copies the training traces will move when those labels move. Submissions stay on signals a geologist can check: 10 m lidar scarps, Macrostrat bedrock faults, the multi-backbone logit blend, and 1-px across-strike thinning. The buffer-stratum audit and the map-area ratio are the local checks that a ring is inflating predicted area.',
+            evidence: 'Status: Strategic Guardrail. No halo ablation has been scored. Organizer geometry is thread 11516 (pixel-exact mask; near-fault predictions fully penalized when they miss new-fault truth; new-fault pixels may lie within 300 m) and thread 11536 (continuations, splays, and parallel strands count). Final-round label changes are recorded in docs/COMPETITION.md.',
+            reference: 'docs/COMPETITION.md',
+            connectedTo: ['buffer-stratum-audit', 'map-area-bias', 'fault-interaction-zones']
         }
     ]
 };

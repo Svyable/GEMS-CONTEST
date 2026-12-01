@@ -20,8 +20,33 @@ const clusterColors = {
     inference: '#8b5cf6',
     moonshot: '#ec4899',
     diagnostics: '#10b981',
-    'structural-thinning': '#be123c'
+    'structural-thinning': '#be123c',
+    frontier: '#0369a1'
 };
+
+const clusterMeta = {
+    metric: 'Metric & Validation',
+    physics: 'Input Physics',
+    architecture: 'Model Architectures',
+    training: 'Losses & Training',
+    inference: 'Inference & Post-Processing',
+    moonshot: 'Moonshots & Frontier',
+    diagnostics: 'Remote-Sensing Diagnostics',
+    'structural-thinning': 'Structural Setting, Robust Breaks & Ridge Thinning',
+    frontier: 'Frontier External Data & 1-px Topology'
+};
+
+const clusterOrder = [
+    'metric',
+    'physics',
+    'architecture',
+    'training',
+    'inference',
+    'moonshot',
+    'diagnostics',
+    'structural-thinning',
+    'frontier'
+];
 
 // Colors for status badges
 const statusColors = {
@@ -29,7 +54,11 @@ const statusColors = {
     'training-now': '#f59e0b',
     'built-ready': '#3b82f6',
     'moonshot': '#14b8a6',
-    'ruled-out': '#ef4444'
+    'ruled-out': '#ef4444',
+    verified: '#7dd3fc',
+    active: '#fdba74',
+    'in-progress': '#fde047',
+    guardrail: '#d8b4fe'
 };
 
 const statusLabels = {
@@ -37,15 +66,19 @@ const statusLabels = {
     'training-now': 'Training Now',
     'built-ready': 'Built & Ready',
     'moonshot': 'Moonshot',
-    'ruled-out': 'Ruled Out'
+    'ruled-out': 'Ruled Out',
+    verified: 'Verified',
+    active: 'Active',
+    'in-progress': 'In Progress',
+    guardrail: 'Guardrail'
 };
 
 // Graph layout: radial clusters around center
 function computeLayout() {
     const layout = [];
-    const centerX = 500;
-    const centerY = 350;
-    const radius = 240;
+    const centerX = 580;
+    const centerY = 530;
+    const radius = 360;
     
     // Central node
     layout.push({
@@ -55,23 +88,16 @@ function computeLayout() {
     });
     
     // Group concepts by cluster
-    const clusters = {
-        metric: [],
-        physics: [],
-        architecture: [],
-        training: [],
-        inference: [],
-        moonshot: [],
-        diagnostics: [],
-        'structural-thinning': []
-    };
+    const clusters = {};
+    clusterOrder.forEach(name => {
+        clusters[name] = [];
+    });
     
     conceptsData.concepts.forEach(concept => {
         clusters[concept.cluster].push(concept);
     });
     
     // Arrange clusters in a circle
-    const clusterOrder = ['metric', 'physics', 'architecture', 'training', 'inference', 'moonshot', 'diagnostics', 'structural-thinning'];
     const angleStep = (2 * Math.PI) / clusterOrder.length;
     
     clusterOrder.forEach((clusterName, clusterIndex) => {
@@ -80,7 +106,7 @@ function computeLayout() {
         const clusterCenterY = centerY + Math.sin(clusterAngle) * radius;
         
         const clusterConcepts = clusters[clusterName];
-        const clusterRadius = 80 + clusterConcepts.length * 5;
+        const clusterRadius = 56 + clusterConcepts.length * 4;
         const conceptAngleStep = (2 * Math.PI) / clusterConcepts.length;
         
         clusterConcepts.forEach((concept, conceptIndex) => {
@@ -139,7 +165,7 @@ function renderGraph() {
     
     // Clear and rebuild SVG
     svg.innerHTML = '';
-    svg.setAttribute('viewBox', '0 0 1000 700');
+    svg.setAttribute('viewBox', '0 0 1200 1080');
     
     // Draw edges first (behind nodes)
     visibleEdges.forEach(edge => {
@@ -360,16 +386,7 @@ function renderGlossary() {
     
     // Render cards
     grid.innerHTML = filteredConcepts.map(concept => {
-        const clusterName = {
-            metric: 'Metric & Validation',
-            physics: 'Input Physics',
-            architecture: 'Model Architectures',
-            training: 'Losses & Training',
-            inference: 'Inference & Post-Processing',
-            moonshot: 'Moonshots & Frontier',
-            diagnostics: 'Remote-Sensing Diagnostics',
-            'structural-thinning': 'Structural Setting, Robust Breaks & Ridge Thinning'
-        }[concept.cluster];
+        const clusterName = clusterMeta[concept.cluster] || concept.cluster;
         
         return `
             <div class="glossary-card" data-node-id="${concept.id}">
@@ -440,8 +457,31 @@ document.getElementById('glossary-search-input').addEventListener('input', rende
 document.getElementById('glossary-filter-cluster').addEventListener('change', renderGlossary);
 document.getElementById('glossary-filter-status').addEventListener('change', renderGlossary);
 
+function renderClusterLegend() {
+    const legend = document.getElementById('cluster-legend');
+    if (!legend) return;
+
+    const counts = {};
+    clusterOrder.forEach(name => {
+        counts[name] = 0;
+    });
+    conceptsData.concepts.forEach(concept => {
+        counts[concept.cluster] = (counts[concept.cluster] || 0) + 1;
+    });
+    if (conceptsData.center && counts[conceptsData.center.cluster] !== undefined) {
+        counts[conceptsData.center.cluster] += 1;
+    }
+
+    legend.innerHTML = clusterOrder.map(name => {
+        const swatch = clusterColors[name] || '#94a3b8';
+        const count = counts[name] || 0;
+        return `<div class="cluster-legend-item"><span class="cluster-swatch" style="background:${swatch}"></span><span>${clusterMeta[name]} (${count})</span></div>`;
+    }).join('');
+}
+
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
+    renderClusterLegend();
     renderGraph();
     renderGlossary();
 });

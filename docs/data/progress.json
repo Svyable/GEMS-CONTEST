@@ -12,7 +12,34 @@
       "window1": "READY",
       "window2": "PENDING",
       "window3": "PENDING"
+    },
+    "latestMergedPRs": ["#61", "#62", "#63", "#64", "#65"],
+    "conceptAtlas": {
+      "clusters": 9,
+      "latestCluster": {
+        "id": 9,
+        "key": "frontier",
+        "name": "Frontier External Data & 1-px Topology",
+        "nodes": 6,
+        "added": "2026-12-01"
+      }
     }
+  },
+  "leaderboardRecon": {
+    "capturedAt": "2026-12-01T16:30:00-06:00",
+    "capturedAtDisplay": "Dec 1, 2026, 4:30 PM CT",
+    "source": "DrivenData public leaderboard snapshot. These are not local CV scores.",
+    "organizerBaseline": 0.0387,
+    "entries": [
+      {"rank": 1, "name": "xiaofanhu", "score": 0.4867},
+      {"rank": 2, "name": "jataware-corp", "score": 0.4733},
+      {"rank": 3, "name": "dostrelic", "score": 0.4534},
+      {"rank": 4, "name": "damek", "score": 0.4525},
+      {"rank": 5, "name": "Mil2mi", "score": 0.4504},
+      {"rank": 12, "name": "Zanskar_Geothermal", "score": 0.4309},
+      {"rank": 50, "score": 0.4125}
+    ],
+    "notes": "The public board scores new expert-mapped faults and masks known USGS/INGENIOUS pixels with a zero-width buffer (DrivenData thread 11516). Local spatial LOFO 0.1767 scores held-out known faults and is not comparable to these figures. Rank 50 is recorded without a team name."
   },
   "experiments": [
     {
@@ -288,6 +315,36 @@
         {"fold": 4, "lofo": 0.1641}
       ],
       "notes": "Official gems.ensemble_blend.fit_lofo_blend from PR #61 (f3f599a), mode=logit, calibrate_temperature=false (the full 4-model temperature grid is ~3.2h and was deferred past the Dec 1 6:00 PM CT Window 1 cutoff). Full-data weights: r18e20=0.2, r18e20dt=0.2, cnxv2e15=0.4, cnxv2e15dt=0.2; unit temperatures; full-data threshold 0.3915. Beats both the 4-model probability mean (0.1689) and the 2-model 0.1613 mean on all 5 folds. Score-only; no submission GeoTIFF yet because the cnxv2e15 full-map is still training."
+    },
+    {
+      "id": "wave3_3dep_10m",
+      "name": "10 m USGS 3DEP Lidar Terrain Derivatives",
+      "date": "2026-12-01",
+      "wave": 3,
+      "track": "GEM-19",
+      "status": "in_progress",
+      "notes": "In progress. Multi-azimuth hillshade, slope, profile curvature, TPI/openness, and 10 m structure-tensor coherence on 10 m 3DEP DEMs, aggregated to the 100 m grid with scarp-preserving p95/max summaries. No CV score. Fetch code is not on main."
+    },
+    {
+      "id": "wave3_macrostrat_faults",
+      "name": "Macrostrat CC BY 4.0 Geologic-Map Faults",
+      "date": "2026-12-01",
+      "wave": 3,
+      "track": "GEM-20",
+      "status": "in_progress",
+      "notes": "In progress. CC BY 4.0 type=fault lines from tiles.macrostrat.org, rasterized on the 100 m grid with known-fault exclusion and 3 px metric decay. Provenance belongs in docs/EXTERNAL_DATA_LEDGER.md before training. The ledger row is not on main. No CV score."
+    },
+    {
+      "id": "w1_logit_mask_nms_dinkelbach",
+      "name": "Window 1 Assembly: 4-model Logit + Known-Fault Mask + 1-px Ridge NMS + Dinkelbach Hard 0/1",
+      "date": "2026-12-01",
+      "wave": 3,
+      "type": "ensemble",
+      "components": ["r18e20", "r18e20dt", "cnxv2e15", "cnxv2e15dt"],
+      "method": "logit + zero-buffer known-fault mask + oriented ridge NMS + hard 0/1",
+      "prs": ["#61", "#62"],
+      "status": "in_progress",
+      "notes": "Queued assembly. The only measured piece is the LOFO logit blend at spatial LOFO 0.1767 (PR #61, full-data threshold 0.3915, no temperature grid). Oriented ridge NMS is implemented (PR #62) with no scored LOFO gain. Known-fault masking and the Dinkelbach hard 0/1 rule are not yet a scored map. No assembled GeoTIFF and no new CV score. The validated Window 1 upload remains submissions/final-w1-ens-r18-r18dt-thr.tif."
     }
   ],
   "submissions": [
@@ -350,7 +407,11 @@
     },
     {
       "title": "Upcoming Enhancements",
-      "description": "4-model equal-weight mean ensemble scored at spatial LOFO 0.1689; 4-model logit blend (no temperature grid) scored 0.1767, beating both the mean and the 2-model 0.1613 on all 5 folds. Still upcoming: 4-model Window 1 full-map blend (waiting on cnxv2e15 full-map), official logit+temperature blend (4-model grid estimated ~3.2h, deferred past the Dec 1 6:00 PM CT Window 1 cutoff), 8-way TTA, and connected-component / oriented ridge-NMS post-processing."
+      "description": "Merged PRs #61–#65: LOFO logit blend at spatial LOFO 0.1767 (PR #61, no temperature grid), oriented ridge NMS (PR #62, implemented, no scored LOFO gain), Spatial-CODED v2 (PR #63), Concept Atlas Cluster 8 (PR #64), and the Wave 2 dashboard scores (PR #65). Still unscored: the Window 1 assembly (4-model logit, zero-buffer known-fault mask, 1-px ridge thinning, Dinkelbach hard 0/1), the 4-model temperature grid (about 3.2 h, deferred past the Dec 1, 6:00 PM CT Window 1 cutoff), and Wave 3 inputs (10 m 3DEP derivatives, Macrostrat CC BY 4.0 faults). Public leaderboard figures are a Dec 1 snapshot, not local CV."
+    },
+    {
+      "title": "Concept Atlas Cluster 9",
+      "description": "Frontier External Data & 1-px Topology (Dec 1, 2026): CV versus leaderboard scale under the pixel-exact known-fault mask, the public 1-px skeleton result and PR #62 ridge NMS, Dinkelbach hard 0/1, in-progress 10 m 3DEP derivatives (GEM-19), in-progress Macrostrat CC BY 4.0 faults (GEM-20), and the known-fault halo guardrail. Six nodes, ocean blue #0369a1."
     }
   ],
   "complementarity": {

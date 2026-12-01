@@ -36,13 +36,13 @@
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Best LOFO Spatial CV</div>
-                    <div class="stat-value">0.1613</div>
-                    <div class="stat-change positive">+0.0383 vs baseline</div>
+                    <div class="stat-value">0.1767</div>
+                    <div class="stat-change positive">+0.0537 vs 0.1230 baseline</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Best Single Model</div>
-                    <div class="stat-value">0.1550</div>
-                    <div class="stat-sublabel">r18e20dt</div>
+                    <div class="stat-value">0.1668</div>
+                    <div class="stat-sublabel">cnxv2e15 spatial LOFO</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Best Fault-View LOFO</div>
@@ -65,6 +65,38 @@
                 </div>
             </div>
         </header>
+
+        <!-- Frontier Wave 3 / Cluster 9 -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">🗺️</span>
+                Frontier Wave 3 &amp; Concept Atlas Cluster 9
+            </h2>
+            <p class="section-description">
+                Dec 1, 2026 update. The 0.1767 spatial LOFO scores held-out known faults.
+                The public leaderboard scores new faults and masks known USGS/INGENIOUS pixels with zero buffer.
+                Snapshot at 4:30 PM CT: #1 xiaofanhu 0.4867, #2 jataware-corp 0.4733, #3 dostrelic 0.4534, #4 damek 0.4525, #5 Mil2mi 0.4504, #12 Zanskar_Geothermal 0.4309, #50 0.4125, organizer baseline 0.0387.
+                Those board scores are not local CV.
+            </p>
+            <div class="methodology-grid">
+                <div class="methodology-card">
+                    <div class="methodology-title">10 m 3DEP derivatives</div>
+                    <div class="methodology-description">GEM-19, in progress. Hillshade, slope, profile curvature, TPI/openness, and 10 m structure-tensor coherence, aggregated to 100 m with p95/max. No CV score yet.</div>
+                </div>
+                <div class="methodology-card">
+                    <div class="methodology-title">Macrostrat CC BY 4.0 faults</div>
+                    <div class="methodology-description">GEM-20, in progress. Geologic-map type=fault lines, known-fault exclusion, 3 px metric decay. Provenance goes in the external-data ledger before training. No CV score yet.</div>
+                </div>
+                <div class="methodology-card">
+                    <div class="methodology-title">Window 1 assembly</div>
+                    <div class="methodology-description">Queued: 4-model logit (measured 0.1767, PR #61) plus zero-buffer known-fault masking, 1-px ridge thinning (PR #62, unscored), and Dinkelbach hard 0/1. No assembled GeoTIFF and no new score. The validated upload is still the 2-model Window 1 file.</div>
+                </div>
+            </div>
+            <p class="section-description" style="margin-top: 1rem; margin-bottom: 0;">
+                <a href="atlas.html">Open Cluster 9 in the Concept Atlas</a>
+                — Frontier External Data &amp; 1-px Topology, six nodes.
+            </p>
+        </section>
 
         <!-- Score Progression Chart -->
         <section class="section">
