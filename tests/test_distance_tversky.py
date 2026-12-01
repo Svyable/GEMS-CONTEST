@@ -243,6 +243,44 @@ def test_torch_gradient_flows():
     assert grad.abs().sum() > 0
 
 
+def test_torch_batched_backward_with_valid_mask():
+    torch = pytest.importorskip("torch")
+    from gems.distance_tversky import build_distance_tversky_loss
+
+    rng = np.random.default_rng(42)
+    # Create a batched input (2x24x24)
+    batch_size = 2
+    size = 24
+    logits_list = []
+    targets_list = []
+    for _ in range(batch_size):
+        pred, truth = _patch_with_truth(rng, size=size, n_truth=15)
+        logits_arr = np.log(pred / (1 - pred + 1e-9) + 1e-9).astype(np.float32)
+        logits_list.append(logits_arr)
+        targets_list.append(truth.astype(np.float32))
+    
+    logits = torch.from_numpy(np.stack(logits_list))
+    targets = torch.from_numpy(np.stack(targets_list))
+    
+    # Create a non-trivial valid mask: exclude left and top borders
+    valid = torch.ones(batch_size, size, size, dtype=torch.bool)
+    valid[:, :4, :] = False  # top 4 rows invalid
+    valid[:, :, :4] = False  # left 4 columns invalid
+    
+    logits.requires_grad_(True)
+    loss_fn = build_distance_tversky_loss(blend_weight=1.0)
+    value = loss_fn(logits, targets, valid)
+    value.backward()
+    
+    grad = logits.grad
+    assert grad is not None
+    assert torch.isfinite(grad).all()
+    # Gradients should exist in the valid region
+    assert grad[:, 4:, 4:].abs().sum() > 0
+    # Verify that batched loss computation works without errors
+    assert torch.isfinite(value)
+
+
 def test_torch_empty_truth_no_nan():
     torch = pytest.importorskip("torch")
     from gems.distance_tversky import build_distance_tversky_loss

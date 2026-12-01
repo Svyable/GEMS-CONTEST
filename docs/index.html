@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEMS Prize Challenge - Progress Dashboard | Svyable</title>
+    <meta name="description" content="Real-time progress dashboard for DOE/NLR GEMS Prize Challenge - geothermal fault lineament detection using deep learning">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Hero Section -->
+        <header class="hero">
+            <div class="hero-content">
+                <div class="badge">DOE/NLR GEMS Prize Challenge</div>
+                <h1 class="hero-title">Geothermal Fault Detection</h1>
+                <p class="hero-subtitle">Advanced Machine Learning for Subsurface Lineament Mapping</p>
+                <div class="repo-link">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
+                    </svg>
+                    <a href="https://github.com/Svyable/GEMS-CONTEST" target="_blank">Svyable/GEMS-CONTEST</a>
+                </div>
+            </div>
+            <div class="hero-stats">
+                <div class="stat-card stat-card-primary">
+                    <div class="stat-label">Deadline</div>
+                    <div class="stat-value stat-countdown" id="deadline-display">Dec 3, 2026 4:00 PM CT</div>
+                    <div class="stat-sublabel" id="time-remaining">22:00 UTC</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Best LOFO Spatial CV</div>
+                    <div class="stat-value">0.1613</div>
+                    <div class="stat-change positive">+0.0383 vs baseline</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Best Single Model</div>
+                    <div class="stat-value">0.1550</div>
+                    <div class="stat-sublabel">r18e20dt</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Best Fault-View LOFO</div>
+                    <div class="stat-value">0.0635</div>
+                    <div class="stat-sublabel">r18e20</div>
+                </div>
+            </div>
+            <div class="windows-tracker">
+                <div class="window-status window-ready">
+                    <span class="window-label">Window 1</span>
+                    <span class="status-badge">READY</span>
+                </div>
+                <div class="window-status window-pending">
+                    <span class="window-label">Window 2</span>
+                    <span class="status-badge">PENDING</span>
+                </div>
+                <div class="window-status window-pending">
+                    <span class="window-label">Window 3</span>
+                    <span class="status-badge">PENDING</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Score Progression Chart -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">📊</span>
+                Score Progression
+            </h2>
+            <div class="chart-container">
+                <div id="score-chart" class="chart"></div>
+            </div>
+            <div class="chart-legend">
+                <div class="legend-item">
+                    <span class="legend-marker legend-raw"></span>
+                    <span>Raw CV</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-marker legend-lofo"></span>
+                    <span>LOFO-Calibrated</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-marker legend-fault"></span>
+                    <span>Fault-View CV</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Per-Fold Complementarity -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">🔀</span>
+                Model Complementarity Analysis
+            </h2>
+            <p class="section-description">
+                r18e20 excels in folds 0-1, r18e20dt excels in folds 2-4. The 50/50 mean ensemble beats raw on all 5 folds.
+            </p>
+            <div class="chart-container">
+                <div id="complementarity-chart" class="chart"></div>
+            </div>
+        </section>
+
+        <!-- Experiment Log -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">🔬</span>
+                Experiment & Ablation Log
+            </h2>
+            <div id="experiment-log" class="experiment-log"></div>
+        </section>
+
+        <!-- Validated Submissions -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">✓</span>
+                Validated Submission Ledger
+            </h2>
+            <div class="table-container">
+                <table class="submissions-table" id="submissions-table">
+                    <thead>
+                        <tr>
+                            <th>Filename</th>
+                            <th>SHA256 Hash</th>
+                            <th>Threshold</th>
+                            <th>Positive %</th>
+                            <th>Status</th>
+                            <th>Window</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Methodology -->
+        <section class="section">
+            <h2 class="section-title">
+                <span class="section-icon">🛠️</span>
+                Methodology & Engineering Highlights
+            </h2>
+            <div class="methodology-grid" id="methodology-grid"></div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <div class="footer-content">
+                <p>Progress Dashboard · <a href="https://github.com/Svyable/GEMS-CONTEST" target="_blank">GitHub Repository</a></p>
+                <p class="footer-docs">
+                    Documentation: 
+                    <a href="FINAL_SUBMISSION_RUNBOOK.md">Submission Runbook</a> · 
+                    <a href="EXPERIMENT_LOG.md">Experiment Log</a> · 
+                    <a href="STRATEGY.md">Strategy</a>
+                </p>
+                <p class="footer-note">All results verified against cv-spatial-v1.tif fold map. No fabricated numbers.</p>
+            </div>
+        </footer>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

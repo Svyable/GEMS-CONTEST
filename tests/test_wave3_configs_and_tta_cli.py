@@ -4,6 +4,9 @@ Validates that:
 1. Wave 3 YAML configs load cleanly and reference valid model.family values
 2. infer_tta_checkpoints.py --help runs without torch
 3. Checkpoint re-inference round-trips work (when torch is available)
+
+Note: TTA transform tests are in tests/test_tta.py (merged in PR #51).
+Model factory tests are in tests/test_model_factory.py (merged in PR #52).
 """
 
 import subprocess
@@ -117,90 +120,33 @@ def test_tta_cli_help_without_torch():
     assert "usage:" in result.stdout.lower() or "re-inference" in result.stdout.lower()
 
 
-def test_tta_transforms_8way():
-    """8-way TTA should produce 8 augmented views and invert correctly."""
-    pytest.importorskip("torch")
-    sys.path.insert(0, str(SCRIPTS_DIR))
-    import numpy as np
-    from infer_tta_checkpoints import apply_tta_8way, invert_tta_8way
-
-    # Simple test pattern
-    patch = np.arange(16, dtype=np.float32).reshape(4, 4)
-    augmented = list(apply_tta_8way(patch))
-
-    assert len(augmented) == 8, "8-way TTA should produce 8 augmentations"
-
-    # First augmentation should be identity
-    assert np.allclose(augmented[0], patch), "First TTA should be identity"
-
-    # Invert and average should be close to original (within numerical precision)
-    reconstructed = invert_tta_8way(augmented)
-    assert reconstructed.shape == patch.shape
-    # Allow small numerical error from averaging
-    assert np.allclose(reconstructed, patch, atol=1e-6)
-
-
-def test_tta_transforms_4way():
-    """4-way TTA should produce 4 rotations and invert correctly."""
-    pytest.importorskip("torch")
-    sys.path.insert(0, str(SCRIPTS_DIR))
-    import numpy as np
-    from infer_tta_checkpoints import apply_tta_4way, invert_tta_4way
-
-    patch = np.arange(16, dtype=np.float32).reshape(4, 4)
-    augmented = list(apply_tta_4way(patch))
-
-    assert len(augmented) == 4, "4-way TTA should produce 4 augmentations"
-    assert np.allclose(augmented[0], patch), "First TTA should be identity"
-
-    reconstructed = invert_tta_4way(augmented)
-    assert reconstructed.shape == patch.shape
-    assert np.allclose(reconstructed, patch, atol=1e-6)
-
-
-def test_model_factory_creates_valid_families(tmp_path):
-    """Model factory should instantiate all Wave 3 decoder families."""
+def test_tta_integration_with_gems_tta():
+    """Test that infer_tta_checkpoints.py uses gems.tta correctly."""
     pytest.importorskip("torch")
     pytest.importorskip("segmentation_models_pytorch")
+    import torch
 
     sys.path.insert(0, str(REPO / "src"))
-    from gems.model_factory import create_model
 
-    test_cases = [
-        ("unet", "resnet18"),
-        ("unetplusplus", "resnet34"),
-        ("fpn", "resnet18"),
-        ("manet", "resnet18"),
-        ("deeplabv3plus", "resnet34"),
-    ]
+    from gems.tta import predict_with_tta
 
-    for family, encoder in test_cases:
-        model = create_model(
-            family=family,
-            encoder=encoder,
-            encoder_weights=None,
-            in_channels=3,
-            classes=1,
-        )
-        assert model is not None, f"Failed to create {family} with {encoder}"
-        assert hasattr(model, "forward"), f"{family} model missing forward method"
+    # Quick smoke test: gems.tta.predict_with_tta is available and callable
+    # Detailed TTA transform tests are in tests/test_tta.py
+    assert callable(predict_with_tta), "gems.tta.predict_with_tta should be callable"
 
+    # Create a tiny dummy model
+    class DummyModel(torch.nn.Module):
+        def forward(self, x):
+            return torch.zeros(x.shape[0], 1, x.shape[2], x.shape[3])
 
-def test_model_factory_rejects_invalid_family():
-    """Model factory should raise ValueError for unknown families."""
-    pytest.importorskip("torch")
-    pytest.importorskip("segmentation_models_pytorch")
-    sys.path.insert(0, str(REPO / "src"))
-    from gems.model_factory import create_model
+    model = DummyModel()
+    x = torch.randn(1, 3, 32, 32)
 
-    with pytest.raises(ValueError, match="Unknown model family"):
-        create_model(
-            family="invalid_decoder",
-            encoder="resnet18",
-            encoder_weights=None,
-            in_channels=3,
-            classes=1,
-        )
+    # Test all modes work
+    for mode in ["none", "flips", "d4"]:
+        result = predict_with_tta(model, x, mode=mode)
+        assert result.shape == (1, 32, 32)
+        assert result.dtype == torch.float32
 
 
 def test_checkpoint_inference_round_trip(tmp_path):
@@ -211,9 +157,10 @@ def test_checkpoint_inference_round_trip(tmp_path):
 
     sys.path.insert(0, str(REPO / "src"))
     sys.path.insert(0, str(SCRIPTS_DIR))
+
     from infer_tta_checkpoints import load_config_and_model
 
-    from gems.model_factory import create_model
+    from gems.model_factory import build_segmentation_model
 
     # Create minimal synthetic config
     config = {
@@ -229,9 +176,9 @@ def test_checkpoint_inference_round_trip(tmp_path):
     config_path.write_text(yaml.dump(config))
 
     # Create and save a tiny model
-    model = create_model(
+    model = build_segmentation_model(
         family="unet",
-        encoder="resnet18",
+        encoder_name="resnet18",
         encoder_weights=None,
         in_channels=4,
         classes=1,

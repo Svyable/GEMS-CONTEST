@@ -3,6 +3,8 @@
 Loads fold checkpoints from a completed training run directory and re-runs
 sliding-window inference with 8-way dihedral TTA (or configurable modes) to
 produce upgraded out-of-fold and full-map predictions without retraining.
+
+Uses the existing gems.tta module (merged in PR #51) for dihedral transforms.
 """
 
 from __future__ import annotations
@@ -10,107 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-
-
-def apply_tta_8way(patch, inverse=False):
-    """Apply or invert 8-way dihedral test-time augmentation.
-
-    Args:
-        patch: numpy array of shape (C, H, W) or (H, W)
-        inverse: If True, apply inverse transformations in reverse order
-
-    Yields:
-        Augmented patches in canonical order: identity, rot90, rot180, rot270,
-        flip_h, flip_v, flip_h_rot90, flip_v_rot90
-    """
-    import numpy as np
-
-    if inverse:
-        raise NotImplementedError("Inverse TTA transforms for de-augmentation")
-
-    # Identity
-    yield patch
-
-    # Rotations (k=1,2,3 means 90°, 180°, 270°)
-    yield np.rot90(patch, k=1, axes=(-2, -1))
-    yield np.rot90(patch, k=2, axes=(-2, -1))
-    yield np.rot90(patch, k=3, axes=(-2, -1))
-
-    # Flips
-    yield np.flip(patch, axis=-1)  # horizontal flip
-    yield np.flip(patch, axis=-2)  # vertical flip
-
-    # Flip + rotation combinations
-    yield np.rot90(np.flip(patch, axis=-1), k=1, axes=(-2, -1))
-    yield np.rot90(np.flip(patch, axis=-2), k=1, axes=(-2, -1))
-
-
-def invert_tta_8way(augmented_outputs):
-    """Invert 8-way TTA transformations and average predictions.
-
-    Args:
-        augmented_outputs: List of 8 prediction arrays from TTA
-
-    Returns:
-        Averaged de-augmented prediction
-    """
-    import numpy as np
-
-    if len(augmented_outputs) != 8:
-        raise ValueError(f"Expected 8 TTA outputs, got {len(augmented_outputs)}")
-
-    # Invert each transformation
-    identity = augmented_outputs[0]
-    rot90_inv = np.rot90(augmented_outputs[1], k=-1, axes=(-2, -1))
-    rot180_inv = np.rot90(augmented_outputs[2], k=-2, axes=(-2, -1))
-    rot270_inv = np.rot90(augmented_outputs[3], k=-3, axes=(-2, -1))
-    flip_h_inv = np.flip(augmented_outputs[4], axis=-1)
-    flip_v_inv = np.flip(augmented_outputs[5], axis=-2)
-    flip_h_rot90_inv = np.flip(np.rot90(augmented_outputs[6], k=-1, axes=(-2, -1)), axis=-1)
-    flip_v_rot90_inv = np.flip(np.rot90(augmented_outputs[7], k=-1, axes=(-2, -1)), axis=-2)
-
-    # Average all de-augmented predictions
-    return np.mean(
-        [
-            identity,
-            rot90_inv,
-            rot180_inv,
-            rot270_inv,
-            flip_h_inv,
-            flip_v_inv,
-            flip_h_rot90_inv,
-            flip_v_rot90_inv,
-        ],
-        axis=0,
-    )
-
-
-def apply_tta_4way(patch):
-    """Apply 4-way TTA (90° rotations only)."""
-    import numpy as np
-
-    yield patch
-    yield np.rot90(patch, k=1, axes=(-2, -1))
-    yield np.rot90(patch, k=2, axes=(-2, -1))
-    yield np.rot90(patch, k=3, axes=(-2, -1))
-
-
-def invert_tta_4way(augmented_outputs):
-    """Invert 4-way TTA and average."""
-    import numpy as np
-
-    if len(augmented_outputs) != 4:
-        raise ValueError(f"Expected 4 TTA outputs, got {len(augmented_outputs)}")
-
-    return np.mean(
-        [
-            augmented_outputs[0],
-            np.rot90(augmented_outputs[1], k=-1, axes=(-2, -1)),
-            np.rot90(augmented_outputs[2], k=-2, axes=(-2, -1)),
-            np.rot90(augmented_outputs[3], k=-3, axes=(-2, -1)),
-        ],
-        axis=0,
-    )
 
 
 def load_config_and_model(config_path, checkpoint_path, device):
@@ -121,7 +22,7 @@ def load_config_and_model(config_path, checkpoint_path, device):
     import torch
     import yaml
 
-    from gems.model_factory import create_model
+    from gems.model_factory import build_segmentation_model
 
     config = yaml.safe_load(Path(config_path).read_text())
     
@@ -148,9 +49,9 @@ def load_config_and_model(config_path, checkpoint_path, device):
         else:
             in_channels = 19
 
-    model = create_model(
+    model = build_segmentation_model(
         family=config["model"]["family"],
-        encoder=config["model"]["encoder"],
+        encoder_name=config["model"]["encoder"],
         encoder_weights=None,  # Loading trained weights
         in_channels=in_channels,
         classes=int(config["model"]["classes"]),
@@ -177,12 +78,12 @@ def infer_with_tta(
     device,
     tta_mode,
 ):
-    """Run sliding-window inference with TTA."""
+    """Run sliding-window inference with TTA using gems.tta module."""
     import numpy as np
     import torch
-    from torch.nn import functional
 
     from gems.tiling import blend_predictions, extract_patch, generate_windows
+    from gems.tta import predict_with_tta
 
     windows = generate_windows(
         features.shape[:2],
@@ -190,48 +91,27 @@ def infer_with_tta(
         overlap=patch_size - stride,
     )
 
+    # Map our CLI tta_mode to gems.tta TtaMode
     if tta_mode == "8way":
-        apply_tta = apply_tta_8way
-        invert_tta = invert_tta_8way
-        n_augmentations = 8
+        tta_mode_literal = "d4"  # 8-way dihedral = d4 in gems.tta
     elif tta_mode == "4way":
-        apply_tta = apply_tta_4way
-        invert_tta = invert_tta_4way
-        n_augmentations = 4
-    else:  # none
-        n_augmentations = 1
+        tta_mode_literal = "flips"  # 4-way flips
+    else:
+        tta_mode_literal = "none"
 
     all_predictions = []
 
-    with torch.no_grad():
-        for window in windows:
-            patch = extract_patch(features, window, patch_size=patch_size, fill_value=0.0)
-            patch_tensor = torch.from_numpy(
-                np.ascontiguousarray(patch.transpose(2, 0, 1))
-            ).unsqueeze(0)
+    for window in windows:
+        patch = extract_patch(features, window, patch_size=patch_size, fill_value=0.0)
+        patch_tensor = (
+            torch.from_numpy(np.ascontiguousarray(patch.transpose(2, 0, 1)))
+            .unsqueeze(0)
+            .to(device)
+        )
 
-            if n_augmentations == 1:
-                # No TTA
-                patch_tensor = patch_tensor.to(device)
-                logits = model(patch_tensor)
-                prob = functional.sigmoid(logits[:, 0]).cpu().numpy()[0]
-                all_predictions.append(prob)
-            else:
-                # TTA: augment, infer, de-augment, average
-                augmented_preds = []
-                for aug_patch in apply_tta(patch_tensor[0].numpy()):
-                    aug_tensor = (
-                        torch.from_numpy(np.ascontiguousarray(aug_patch))
-                        .unsqueeze(0)
-                        .to(device)
-                    )
-                    logits = model(aug_tensor)
-                    prob = functional.sigmoid(logits[:, 0]).cpu().numpy()[0]
-                    augmented_preds.append(prob)
-
-                # De-augment and average
-                averaged = invert_tta(augmented_preds)
-                all_predictions.append(averaged)
+        # Use gems.tta.predict_with_tta which handles augmentation + averaging
+        prob = predict_with_tta(model, patch_tensor, mode=tta_mode_literal)
+        all_predictions.append(prob.cpu().numpy()[0])
 
     # Blend predictions with overlap handling
     blended = blend_predictions(
