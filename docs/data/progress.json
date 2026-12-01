@@ -4,10 +4,10 @@
     "repository": "Svyable/GEMS-CONTEST",
     "deadline": "2026-12-03T22:00:00Z",
     "deadlineDisplay": "Dec 3, 2026 4:00 PM CT / 22:00 UTC",
-    "currentBestLOFOSpatialCV": 0.1613,
-    "currentBestSingleModel": 0.1550,
+    "currentBestLOFOSpatialCV": 0.1767,
+    "currentBestSingleModel": 0.1668,
     "currentBestFaultViewLOFO": 0.0635,
-    "baselineImprovement": 0.0383,
+    "baselineImprovement": 0.0537,
     "windowsStatus": {
       "window1": "READY",
       "window2": "PENDING",
@@ -193,14 +193,23 @@
       "epochs": 15,
       "loss": "tversky",
       "hardware": "M4 Pro Apple Silicon MPS",
-      "status": "in_progress",
+      "status": "complete",
       "results": {
-        "fold_0_raw": 0.1455
+        "spatial_pooled": 0.1531,
+        "spatial_raw_mean": 0.1545,
+        "spatial_raw_std": 0.0168,
+        "spatial_lofo_mean": 0.1668,
+        "spatial_lofo_std": 0.0177,
+        "lofo_helped": "5/5"
       },
       "folds": [
-        {"fold": 0, "raw": 0.1455}
+        {"fold": 0, "raw": 0.1455, "lofo": 0.1545},
+        {"fold": 1, "raw": 0.1376, "lofo": 0.1477},
+        {"fold": 2, "raw": 0.1602, "lofo": 0.1743},
+        {"fold": 3, "raw": 0.1847, "lofo": 0.1975},
+        {"fold": 4, "raw": 0.1442, "lofo": 0.1601}
       ],
-      "notes": "New single-fold raw leader. +0.0095 over r18e20 fold 0."
+      "notes": "Spatial CV complete on M4 Pro. New single-model LOFO leader (0.1668). Fault-view CV still running at the 4:20 PM CT check-in (folds 0-2 done; fold 3 in progress). Full-map train started on the idle M1 Pro after cnxv2e15dt finished."
     },
     {
       "id": "cnxv2e15dt",
@@ -212,8 +221,73 @@
       "loss": "distance_tversky",
       "lossParams": "weight=0.5",
       "hardware": "M1 Pro Apple Silicon MPS",
-      "status": "launching",
-      "notes": "Launching after pivoting off r18e20sk"
+      "status": "complete",
+      "results": {
+        "spatial_pooled": 0.1472,
+        "spatial_raw_mean": 0.1475,
+        "spatial_raw_std": 0.0181,
+        "spatial_lofo_mean": 0.1652,
+        "spatial_lofo_std": 0.0194,
+        "lofo_helped": "5/5"
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.1390, "lofo": 0.1802},
+        {"fold": 1, "raw": 0.1404, "lofo": 0.1568},
+        {"fold": 2, "raw": 0.1453, "lofo": 0.1462},
+        {"fold": 3, "raw": 0.1823, "lofo": 0.1954},
+        {"fold": 4, "raw": 0.1305, "lofo": 0.1476}
+      ],
+      "notes": "Spatial CV and full-map complete on M1 Pro. CLEAR WIN vs 0.1230 reference (pooled delta +0.0506). Full-map submissions/final-cnxv2e15dt.tif SHA256 a362c2b0f213c759be3d0ec15c61a82dd6df94ae3beb0eeed83aee1e16cb8e46; all-folds threshold 0.036."
+    },
+    {
+      "id": "ens_w1_4model_mean",
+      "name": "Equal-Weight Mean Ensemble (r18e20 + r18e20dt + cnxv2e15 + cnxv2e15dt)",
+      "date": "2026-12-01",
+      "wave": 2,
+      "type": "ensemble",
+      "components": ["r18e20", "r18e20dt", "cnxv2e15", "cnxv2e15dt"],
+      "method": "mean",
+      "status": "complete",
+      "results": {
+        "spatial_pooled": 0.1351,
+        "spatial_raw_mean": 0.1355,
+        "spatial_raw_std": 0.0157,
+        "spatial_lofo_mean": 0.1689,
+        "spatial_lofo_std": 0.0229,
+        "lofo_helped": "5/5"
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.1274, "lofo": 0.1516},
+        {"fold": 1, "raw": 0.1215, "lofo": 0.1539},
+        {"fold": 2, "raw": 0.1442, "lofo": 0.1760},
+        {"fold": 3, "raw": 0.1624, "lofo": 0.2110},
+        {"fold": 4, "raw": 0.1222, "lofo": 0.1523}
+      ],
+      "notes": "Official build_ensemble.py mean + lofo_calibrate_view.py on spatial OOF. Beats the 2-model 0.1613 mean ensemble on all 5 folds. Window 1 four-model GeoTIFF is pending the cnxv2e15 full-map (training on M1 Pro); current validated upload file remains submissions/final-w1-ens-r18-r18dt-thr.tif."
+    },
+    {
+      "id": "ens_w1_4model_logit",
+      "name": "LOFO Logit Blend (r18e20 + r18e20dt + cnxv2e15 + cnxv2e15dt)",
+      "date": "2026-12-01",
+      "wave": 2,
+      "type": "ensemble",
+      "components": ["r18e20", "r18e20dt", "cnxv2e15", "cnxv2e15dt"],
+      "method": "logit",
+      "status": "complete",
+      "results": {
+        "spatial_lofo_mean": 0.1767,
+        "spatial_lofo_std": 0.0189,
+        "aggregate_oof_score": 0.1761,
+        "lofo_helped": "5/5"
+      },
+      "folds": [
+        {"fold": 0, "lofo": 0.1689},
+        {"fold": 1, "lofo": 0.1585},
+        {"fold": 2, "lofo": 0.1802},
+        {"fold": 3, "lofo": 0.2115},
+        {"fold": 4, "lofo": 0.1641}
+      ],
+      "notes": "Official gems.ensemble_blend.fit_lofo_blend from PR #61 (f3f599a), mode=logit, calibrate_temperature=false (the full 4-model temperature grid is ~3.2h and was deferred past the Dec 1 6:00 PM CT Window 1 cutoff). Full-data weights: r18e20=0.2, r18e20dt=0.2, cnxv2e15=0.4, cnxv2e15dt=0.2; unit temperatures; full-data threshold 0.3915. Beats both the 4-model probability mean (0.1689) and the 2-model 0.1613 mean on all 5 folds. Score-only; no submission GeoTIFF yet because the cnxv2e15 full-map is still training."
     }
   ],
   "submissions": [
@@ -276,7 +350,7 @@
     },
     {
       "title": "Upcoming Enhancements",
-      "description": "Planned: 4-model cross-backbone ensemble, 8-way test-time augmentation (TTA), connected-component post-processing."
+      "description": "4-model equal-weight mean ensemble scored at spatial LOFO 0.1689; 4-model logit blend (no temperature grid) scored 0.1767, beating both the mean and the 2-model 0.1613 on all 5 folds. Still upcoming: 4-model Window 1 full-map blend (waiting on cnxv2e15 full-map), official logit+temperature blend (4-model grid estimated ~3.2h, deferred past the Dec 1 6:00 PM CT Window 1 cutoff), 8-way TTA, and connected-component / oriented ridge-NMS post-processing."
     }
   ],
   "complementarity": {
