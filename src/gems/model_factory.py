@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 SUPPORTED_FAMILIES = ("unet", "unetplusplus", "fpn", "manet", "deeplabv3plus")
 
 

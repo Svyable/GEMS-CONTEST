@@ -75,8 +75,8 @@ class TestModelFactory:
     
     def test_build_unet_default_family(self):
         """Factory builds Unet when family is None."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family=None,
@@ -94,8 +94,8 @@ class TestModelFactory:
     
     def test_build_unet_explicit(self):
         """Factory builds Unet when family is 'unet'."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family="unet",
@@ -112,8 +112,8 @@ class TestModelFactory:
     
     def test_build_unetplusplus(self):
         """Factory builds UnetPlusPlus."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family="unetplusplus",
@@ -130,8 +130,8 @@ class TestModelFactory:
     
     def test_build_fpn(self):
         """Factory builds FPN."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family="FPN",
@@ -148,8 +148,8 @@ class TestModelFactory:
     
     def test_build_manet(self):
         """Factory builds MAnet."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family="MAnet",
@@ -166,8 +166,8 @@ class TestModelFactory:
     
     def test_build_deeplabv3plus(self):
         """Factory builds DeepLabV3Plus."""
-        import torch
         import segmentation_models_pytorch as smp
+        import torch
         
         model = build_segmentation_model(
             family="deeplabv3plus",
