@@ -61,6 +61,11 @@ def main() -> int:
         "--registration-sensitivity-json",
         help="Write one-pixel feature-family registration stress-test results (spatial CV only).",
     )
+    parser.add_argument(
+        "--tta",
+        choices=("none", "flips", "d4", "8way"),
+        help="Test-time augmentation mode (overrides config; default: none)",
+    )
     args = parser.parse_args()
     if not args.fold_map and (args.cv_scheme != "spatial" or args.known_fault_exclusion_pixels):
         raise SystemExit("fault/trace validation requires --fold-map")
@@ -73,6 +78,11 @@ def main() -> int:
     learning_rate = float(config["training"]["learning_rate"])
     alpha = float(config["training"]["alpha"])
     beta = float(config["training"]["beta"])
+    
+    # Read TTA mode from config (inference.tta or tta), with CLI override
+    tta_mode = args.tta if args.tta is not None else (
+        config.get("inference", {}).get("tta", config.get("tta", "none"))
+    )
 
     for name, path in [
         ("labels", args.labels),
@@ -257,7 +267,6 @@ def main() -> int:
     try:
         import torch
         from torch import optim
-        from torch.nn import functional
         from torch.utils.data import DataLoader, Dataset
         from torchvision import tv_tensors
         from torchvision.transforms import v2
@@ -388,23 +397,24 @@ def main() -> int:
     model.eval()
 
     def infer_windows(feature_stack, selected_windows):
+        from gems.tta import predict_with_tta
+        
         predictions: list[np.ndarray] = []
         batch: list[np.ndarray] = []
-        with torch.no_grad():
-            for window in selected_windows:
-                patch = extract_patch(
-                    feature_stack, window, patch_size=patch_size, fill_value=0.0
-                )
-                batch.append(np.ascontiguousarray(patch.transpose(2, 0, 1)))
-                if len(batch) == batch_size:
-                    tensor = torch.from_numpy(np.stack(batch)).to(device)
-                    probabilities = functional.sigmoid(model(tensor)[:, 0]).cpu().numpy()
-                    predictions.extend(probabilities)
-                    batch = []
-            if batch:
+        for window in selected_windows:
+            patch = extract_patch(
+                feature_stack, window, patch_size=patch_size, fill_value=0.0
+            )
+            batch.append(np.ascontiguousarray(patch.transpose(2, 0, 1)))
+            if len(batch) == batch_size:
                 tensor = torch.from_numpy(np.stack(batch)).to(device)
-                probabilities = functional.sigmoid(model(tensor)[:, 0]).cpu().numpy()
+                probabilities = predict_with_tta(model, tensor, mode=tta_mode).cpu().numpy()
                 predictions.extend(probabilities)
+                batch = []
+        if batch:
+            tensor = torch.from_numpy(np.stack(batch)).to(device)
+            probabilities = predict_with_tta(model, tensor, mode=tta_mode).cpu().numpy()
+            predictions.extend(probabilities)
         return predictions
 
     predictions = infer_windows(features, windows)
@@ -597,6 +607,7 @@ def main() -> int:
             "negative_ratio": args.negative_ratio,
             "fold": args.fold if args.fold_map else None,
             "holdout_distance_weighted_tversky": holdout_score,
+            "tta": tta_mode,
         }
         metrics_path = Path(args.metrics_json)
         metrics_path.parent.mkdir(parents=True, exist_ok=True)
