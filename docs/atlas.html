@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEMS Concept Atlas | Svyable</title>
+    <meta name="description" content="Interactive knowledge graph of the GEMS Prize Challenge solution: 7 concept clusters, 42 nodes, verified status and provenance">
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #0f172a;
+            --bg-darker: #020617;
+            --slate-800: #1e293b;
+            --slate-700: #334155;
+            --slate-600: #475569;
+            --slate-500: #64748b;
+            --slate-400: #94a3b8;
+            --slate-300: #cbd5e1;
+            --slate-200: #e2e8f0;
+            --blue: #3b82f6;
+            --amber: #f59e0b;
+            --emerald: #10b981;
+            --purple: #8b5cf6;
+            --teal: #14b8a6;
+            --orange: #f97316;
+            --pink: #ec4899;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, var(--bg-darker) 0%, var(--bg-dark) 100%);
+            color: var(--slate-200);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* Header */
+        .atlas-header {
+            text-align: center;
+            margin-bottom: 3rem;
+            padding: 2rem;
+            background: rgba(30, 41, 59, 0.5);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            border: 1px solid var(--slate-700);
+        }
+
+        .atlas-title {
+            font-size: 3rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--blue) 0%, var(--emerald) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+        }
+
+        .atlas-subtitle {
+            font-size: 1.25rem;
+            color: var(--slate-400);
+            margin-bottom: 1.5rem;
+        }
+
+        .atlas-stats {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            flex-wrap: wrap;
+            margin-top: 1.5rem;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 0.75rem 1.5rem;
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 12px;
+            border: 1px solid var(--slate-700);
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--emerald);
+        }
+
+        .stat-label {
+            font-size: 0.875rem;
+            color: var(--slate-400);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .search-box {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            background: var(--slate-800);
+            border: 2px solid var(--slate-700);
+            border-radius: 12px;
+            color: var(--slate-200);
+            font-size: 1rem;
+            transition: all 0.2s;
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: var(--blue);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+
+        .glossary-btn {
+            padding: 0.75rem 1.5rem;
+            background: var(--blue);
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .glossary-btn:hover {
+            background: #2563eb;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+        }
+
+        /* Cluster Filters */
+        .cluster-filters {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-bottom: 2rem;
+        }
+
+        .filter-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            background: var(--slate-800);
+            border: 2px solid;
+            border-radius: 24px;
+            color: var(--slate-200);
+            font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .filter-pill:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        .filter-pill.active {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .filter-pill:not(.active) {
+            opacity: 0.4;
+        }
+
+        .filter-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        /* Atlas Canvas */
+        .atlas-canvas {
+            position: relative;
+            width: 100%;
+            background: var(--slate-800);
+            border-radius: 16px;
+            border: 2px solid var(--slate-700);
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        #atlas-svg {
+            width: 100%;
+            height: 1000px;
+            cursor: grab;
+        }
+
+        #atlas-svg:active {
+            cursor: grabbing;
+        }
+
+        .atlas-node {
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .atlas-node:hover {
+            filter: drop-shadow(0 0 8px currentColor);
+        }
+
+        .atlas-link {
+            transition: all 0.2s;
+        }
+
+        .atlas-label {
+            pointer-events: none;
+            text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+        }
+
+        .cluster-label {
+            pointer-events: none;
+        }
+
+        /* Inspector Panel */
+        .inspector-panel {
+            position: fixed;
+            right: 2rem;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 350px;
+            max-height: 80vh;
+            overflow-y: auto;
+            background: rgba(30, 41, 59, 0.95);
+            backdrop-filter: blur(16px);
+            border-radius: 16px;
+            border: 2px solid var(--slate-700);
+            padding: 1.5rem;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+            z-index: 100;
+        }
+
+        .inspector-header {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .inspector-dot {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .inspector-header h3 {
+            font-size: 1.25rem;
+            color: var(--slate-100);
+            margin: 0;
+        }
+
+        .inspector-status {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 1rem;
+        }
+
+        .status-built-and-ready {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+        }
+
+        .status-moonshot {
+            background: rgba(249, 115, 22, 0.2);
+            color: #f97316;
+        }
+
+        .status-testable-bet {
+            background: rgba(139, 92, 246, 0.2);
+            color: #8b5cf6;
+        }
+
+        .status-research-foundation {
+            background: rgba(245, 158, 11, 0.2);
+            color: #f59e0b;
+        }
+
+        .inspector-metric {
+            font-size: 0.875rem;
+            color: var(--emerald);
+            margin-bottom: 1rem;
+            font-weight: 600;
+        }
+
+        .inspector-description {
+            font-size: 0.875rem;
+            line-height: 1.6;
+            color: var(--slate-300);
+            margin-bottom: 1rem;
+        }
+
+        .inspector-links {
+            font-size: 0.75rem;
+            color: var(--slate-400);
+            margin-bottom: 1rem;
+        }
+
+        .inspector-links code {
+            display: block;
+            padding: 0.25rem 0.5rem;
+            background: var(--bg-darker);
+            border-radius: 4px;
+            margin-top: 0.25rem;
+            font-size: 0.7rem;
+            overflow-x: auto;
+        }
+
+        .inspector-view-btn {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--blue);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .inspector-view-btn:hover {
+            background: #2563eb;
+        }
+
+        /* Glossary Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(8px);
+        }
+
+        .modal-content {
+            position: relative;
+            background: var(--slate-800);
+            margin: 2% auto;
+            padding: 2rem;
+            border: 2px solid var(--slate-700);
+            border-radius: 16px;
+            width: 90%;
+            max-width: 900px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--slate-400);
+            cursor: pointer;
+            line-height: 1;
+            transition: color 0.2s;
+        }
+
+        .modal-close:hover {
+            color: var(--slate-200);
+        }
+
+        .glossary-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .glossary-dot {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .glossary-header h2 {
+            font-size: 2rem;
+            color: var(--slate-100);
+            margin: 0;
+            flex: 1;
+        }
+
+        .glossary-status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 16px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .glossary-metric {
+            font-size: 1.25rem;
+            color: var(--emerald);
+            margin-bottom: 1.5rem;
+            font-weight: 700;
+        }
+
+        .glossary-section {
+            margin-bottom: 2rem;
+        }
+
+        .glossary-section h3 {
+            font-size: 1.25rem;
+            color: var(--slate-100);
+            margin-bottom: 0.75rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid var(--slate-700);
+        }
+
+        .glossary-section p {
+            font-size: 1rem;
+            line-height: 1.8;
+            color: var(--slate-300);
+        }
+
+        .glossary-links {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .glossary-links code {
+            display: block;
+            padding: 0.75rem 1rem;
+            background: var(--bg-darker);
+            border: 1px solid var(--slate-700);
+            border-radius: 8px;
+            font-size: 0.875rem;
+            overflow-x: auto;
+        }
+
+        /* Glossary List */
+        .glossary-list {
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+
+        .glossary-cluster-section {
+            margin-bottom: 2rem;
+        }
+
+        .glossary-cluster-section h3 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .glossary-item {
+            padding: 1rem;
+            margin-bottom: 0.75rem;
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px solid var(--slate-700);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .glossary-item:hover {
+            background: rgba(30, 41, 59, 0.8);
+            transform: translateX(4px);
+        }
+
+        .glossary-item strong {
+            font-size: 1.125rem;
+            display: block;
+            margin-bottom: 0.25rem;
+        }
+
+        .glossary-status {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 8px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            margin-left: 0.5rem;
+            background: rgba(100, 116, 139, 0.2);
+            color: var(--slate-400);
+        }
+
+        .glossary-item p {
+            font-size: 0.875rem;
+            color: var(--slate-400);
+            margin-top: 0.5rem;
+            line-height: 1.6;
+        }
+
+        .back-to-list-btn {
+            display: inline-block;
+            margin-bottom: 1rem;
+            padding: 0.5rem 1rem;
+            background: var(--slate-700);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .back-to-list-btn:hover {
+            background: var(--slate-600);
+        }
+
+        /* Footer */
+        .atlas-footer {
+            margin-top: 3rem;
+            padding: 2rem;
+            text-align: center;
+            color: var(--slate-500);
+            font-size: 0.875rem;
+        }
+
+        .atlas-footer a {
+            color: var(--blue);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        .atlas-footer a:hover {
+            color: var(--emerald);
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--slate-800);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--slate-600);
+            border-radius: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--slate-500);
+        }
+
+        @media (max-width: 1200px) {
+            .inspector-panel {
+                position: static;
+                transform: none;
+                width: 100%;
+                max-height: none;
+                margin-top: 2rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .atlas-title {
+                font-size: 2rem;
+            }
+
+            .atlas-subtitle {
+                font-size: 1rem;
+            }
+
+            .atlas-stats {
+                gap: 1rem;
+            }
+
+            .stat-value {
+                font-size: 1.5rem;
+            }
+
+            .controls {
+                flex-direction: column;
+            }
+
+            .search-box {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="atlas-header">
+            <h1 class="atlas-title">GEMS Concept Atlas</h1>
+            <p class="atlas-subtitle">Geothermal Fault Detection · Knowledge Graph & Verification Status</p>
+            <div class="atlas-stats">
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-clusters">7</div>
+                    <div class="stat-label">Clusters</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-concepts">42</div>
+                    <div class="stat-label">Concepts</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-connections">60</div>
+                    <div class="stat-label">Connections</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-built">28</div>
+                    <div class="stat-label">Built & Ready</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-moonshots">12</div>
+                    <div class="stat-label">Moonshots</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Controls -->
+        <div class="controls">
+            <div class="search-box">
+                <input type="text" id="search-input" class="search-input" placeholder="🔍 Search concepts...">
+            </div>
+            <button class="glossary-btn" onclick="document.getElementById('glossary-modal').style.display='block'; showGlossaryList();">
+                📖 Full Glossary
+            </button>
+        </div>
+
+        <!-- Cluster Filters -->
+        <div id="cluster-filters" class="cluster-filters"></div>
+
+        <!-- Atlas Canvas -->
+        <div class="atlas-canvas">
+            <svg id="atlas-svg"></svg>
+        </div>
+
+        <!-- Inspector Panel (hover details) -->
+        <div id="inspector-panel" class="inspector-panel">
+            <div id="inspector-content"></div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="atlas-footer">
+            <p><strong>GEMS Concept Atlas</strong> · <a href="https://github.com/Svyable/GEMS-CONTEST" target="_blank">GitHub Repository</a></p>
+            <p>All verified numbers accurate as of 2026-12-01. No fabricated metrics.</p>
+        </footer>
+    </div>
+
+    <!-- Glossary Modal -->
+    <div id="glossary-modal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close">&times;</span>
+            
+            <!-- List View -->
+            <div id="glossary-list-view">
+                <h2 style="margin-bottom: 1.5rem; color: var(--slate-100);">Complete Glossary</h2>
+                <div id="glossary-list" class="glossary-list"></div>
+            </div>
+            
+            <!-- Detail View -->
+            <div id="glossary-detail-view" style="display: none;">
+                <button class="back-to-list-btn" onclick="showGlossaryList();">← Back to List</button>
+                <div id="glossary-content"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="atlas-data.js"></script>
+    <script src="atlas-app.js"></script>
+</body>
+</html>
