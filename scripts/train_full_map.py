@@ -17,12 +17,12 @@ from gems.lineament import (
     required_lineament_buffer,
 )
 from gems.metric import distance_weighted_tversky
-from gems.spatial_coded import build_spatial_coded_features
 from gems.prediction import write_prediction_like_template
 from gems.preprocessing import normalize_training_features
 from gems.reference_baseline import load_reference_arrays
 from gems.robustness import NEIGHBOR_SHIFTS, shift_feature_channels, windows_intersecting_mask
 from gems.samples import training_origins
+from gems.spatial_coded import build_spatial_coded_features
 from gems.submission import validate_submission
 from gems.tiling import blend_predictions, extract_patch, generate_windows
 from gems.training_split import candidate_training_split, masked_training_arrays

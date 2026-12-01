@@ -31,7 +31,9 @@ def test_local_background_residual_validates_input():
 
     # Mismatched valid_mask shape
     with pytest.raises(ValueError, match="must match channel"):
-        local_background_residual(np.zeros((10, 10)), sigma=5.0, valid_mask=np.ones((5, 5), dtype=bool))
+        local_background_residual(
+            np.zeros((10, 10)), sigma=5.0, valid_mask=np.ones((5, 5), dtype=bool)
+        )
 
 
 def test_local_background_residual_nan_safety():
@@ -100,10 +102,7 @@ def test_multiscale_break_contrast_validates_input():
 
     # Mismatched valid_mask shape
     with pytest.raises(ValueError, match="must match channel"):
-        multiscale_break_contrast(
-            np.zeros((10, 10)),
-            valid_mask=np.ones((5, 5), dtype=bool)
-        )
+        multiscale_break_contrast(np.zeros((10, 10)), valid_mask=np.ones((5, 5), dtype=bool))
 
 
 def test_multiscale_break_contrast_clipping():
@@ -168,10 +167,7 @@ def test_cross_channel_break_agreement_validates_input():
 
     # Mismatched valid_mask shape
     with pytest.raises(ValueError, match="must match stack HW"):
-        cross_channel_break_agreement(
-            np.zeros((10, 10, 3)),
-            valid_mask=np.ones((5, 5), dtype=bool)
-        )
+        cross_channel_break_agreement(np.zeros((10, 10, 3)), valid_mask=np.ones((5, 5), dtype=bool))
 
 
 def test_cross_channel_break_agreement_range():
@@ -250,10 +246,7 @@ def test_build_spatial_coded_features_validates_input():
 
     # Mismatched valid_mask shape
     with pytest.raises(ValueError, match="must match stack HW"):
-        build_spatial_coded_features(
-            np.zeros((10, 10, 3)),
-            valid_mask=np.ones((5, 5), dtype=bool)
-        )
+        build_spatial_coded_features(np.zeros((10, 10, 3)), valid_mask=np.ones((5, 5), dtype=bool))
 
 
 def test_build_spatial_coded_features_finite_output():
