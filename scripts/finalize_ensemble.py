@@ -40,7 +40,6 @@ sys.path.insert(0, str(REPO / "src"))
 from gems.calibration import exact_threshold_curve
 from gems.data import sha256_file
 from gems.ensemble import EnsembleMember, load_fold_predictions
-from gems.evaluation import evaluate_spatial_predictions
 from gems.submission import validate_submission
 
 # Default parameters matching score_cv.py
@@ -135,14 +134,14 @@ def fit_lofo_weights_regularized(
             lofo_weights[target_fold] = equal_weights.copy()
             continue
         
-        def objective(w: np.ndarray) -> float:
+        def objective(w: np.ndarray, folds_to_score: list[int]) -> float:
             """Negative mean score + L2 penalty toward equal weights."""
             # Normalize to simplex
             w_norm = np.abs(w) / (np.abs(w).sum() + 1e-12)
             
             # Compute scores on other folds
             scores = []
-            for fold in other_folds:
+            for fold in folds_to_score:
                 mask = valid_mask & (fold_map == fold)
                 if not mask.any():
                     continue
@@ -180,6 +179,7 @@ def fit_lofo_weights_regularized(
         result = minimize(
             objective,
             x0=equal_weights,
+            args=(other_folds,),
             method="SLSQP",
             bounds=bounds,
             constraints=constraints,
