@@ -17,6 +17,7 @@ from gems.lineament import (
     required_lineament_buffer,
 )
 from gems.metric import distance_weighted_tversky
+from gems.spatial_coded import build_spatial_coded_features
 from gems.prediction import write_prediction_like_template
 from gems.preprocessing import normalize_training_features
 from gems.reference_baseline import load_reference_arrays
@@ -240,6 +241,44 @@ def main() -> int:
             f"{lineament_metadata['kind']} "
             f"derived_channels={derived.shape[-1]} total_channels={features.shape[-1]}"
         )
+
+    spatial_coded_metadata = None
+    spatial_coded_config = config.get("derived_features", {}).get("spatial_coded", {})
+    if spatial_coded_config.get("enabled", False):
+        try:
+            sigmas = tuple(spatial_coded_config.get("sigmas", (5.0, 15.0)))
+            if len(sigmas) != 2:
+                raise ValueError(f"spatial_coded sigmas must contain exactly 2 values, got {len(sigmas)}")
+            
+            # Spatial-coded features work on the full valid region (no leakage concern)
+            # They are scale-invariant (normalized z-scores, DoG, gradient-based)
+            # and don't require separate normalization parameter tracking
+            base_channels_before_scoded = features.shape[-1]
+            
+            # Compute for entire valid region
+            derived_scoded = build_spatial_coded_features(
+                features,
+                valid_mask=valid,
+                sigmas=sigmas,
+            )
+            
+            features = np.concatenate([features, derived_scoded], axis=-1)
+            
+            spatial_coded_metadata = {
+                "enabled": True,
+                "sigmas": list(sigmas),
+                "base_channels": int(base_channels_before_scoded),
+                "derived_channels": int(derived_scoded.shape[-1]),
+                "total_channels": int(features.shape[-1]),
+            }
+            
+            print(
+                f"spatial_coded_features="
+                f"sigmas={sigmas} "
+                f"derived_channels={derived_scoded.shape[-1]} total_channels={features.shape[-1]}"
+            )
+        except (TypeError, ValueError) as exc:
+            raise SystemExit(f"spatial_coded features: {exc}") from exc
 
     masked_supervision = split is not None and args.cv_scheme in ("fault", "trace")
     train_features, train_labels, supervision = features, labels, valid
@@ -567,14 +606,24 @@ def main() -> int:
         print(f"wrote {sensitivity_path}")
 
     if args.metrics_json:
+        derived_features_dict = {}
+        if lineament_metadata is not None:
+            derived_features_dict["lineament"] = lineament_metadata
+        if spatial_coded_metadata is not None:
+            derived_features_dict["spatial_coded"] = spatial_coded_metadata
+        
+        derived_channel_count = 0
+        if lineament_metadata is not None:
+            derived_channel_count += lineament_metadata["derived_channels"]
+        if spatial_coded_metadata is not None:
+            derived_channel_count += spatial_coded_metadata["derived_channels"]
+        
         payload = {
             "normalization": normalization,
-            "derived_features": {"lineament": lineament_metadata}
-            if lineament_metadata is not None
-            else None,
+            "derived_features": derived_features_dict if derived_features_dict else None,
             "feature_channels": {
                 "base": len(normalization["minimum"]),
-                "derived": 0 if lineament_metadata is None else lineament_metadata["derived_channels"],
+                "derived": derived_channel_count,
                 "total": features.shape[-1],
             },
             "config_sha256": sha256_file(args.config),
