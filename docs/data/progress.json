@@ -1,0 +1,290 @@
+{
+  "meta": {
+    "project": "DOE/NLR GEMS Prize Challenge",
+    "repository": "Svyable/GEMS-CONTEST",
+    "deadline": "2026-12-03T22:00:00Z",
+    "deadlineDisplay": "Dec 3, 2026 4:00 PM CT / 22:00 UTC",
+    "currentBestLOFOSpatialCV": 0.1613,
+    "currentBestSingleModel": 0.1550,
+    "currentBestFaultViewLOFO": 0.0635,
+    "baselineImprovement": 0.0383,
+    "windowsStatus": {
+      "window1": "READY",
+      "window2": "PENDING",
+      "window3": "PENDING"
+    }
+  },
+  "experiments": [
+    {
+      "id": "reference_unet",
+      "name": "5-epoch Reference U-Net",
+      "date": "2026-10",
+      "prs": ["#44", "#45", "#46"],
+      "config": "reference_unet.yaml",
+      "status": "baseline",
+      "results": {
+        "spatial_b16_raw": 0.0963,
+        "spatial_b16_lofo": 0.1230,
+        "spatial_b16_pooled": 0.0967,
+        "spatial_b32_lofo": 0.1245,
+        "fault_b16_raw": 0.0455,
+        "fault_b16_lofo": 0.0547,
+        "fault_b32_lofo": 0.0450,
+        "trace_b16_lofo": 0.0186
+      },
+      "folds": []
+    },
+    {
+      "id": "endpoint_extension",
+      "name": "Endpoint Extension",
+      "date": "2026-10",
+      "status": "rejected",
+      "reason": "Failed post-fix verification"
+    },
+    {
+      "id": "mumford_shah_log",
+      "name": "Mumford-Shah Log",
+      "date": "2026-10",
+      "prs": ["#42", "#43"],
+      "status": "rejected",
+      "reason": "Did not beat reference baseline"
+    },
+    {
+      "id": "steerable_filter",
+      "name": "Steerable Filter",
+      "date": "2026-10",
+      "prs": ["#42", "#43"],
+      "status": "rejected",
+      "reason": "Did not beat reference baseline"
+    },
+    {
+      "id": "r18e20sk",
+      "name": "ResNet18 20ep Skeleton Recall",
+      "date": "2026-12-01",
+      "wave": 2,
+      "architecture": "resnet18",
+      "epochs": 20,
+      "loss": "skeleton_recall",
+      "hardware": "Apple Silicon MPS",
+      "status": "stopped",
+      "reason": "Stopped early after fold 0 to reallocate GPU",
+      "results": {
+        "fold_0_raw": 0.0787
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.0787}
+      ]
+    },
+    {
+      "id": "r18e20",
+      "name": "ResNet18 20ep Tversky",
+      "date": "2026-12-01",
+      "wave": 1,
+      "architecture": "resnet18",
+      "epochs": 20,
+      "loss": "tversky",
+      "lossParams": "α=0.2 β=0.8",
+      "hardware": "M4 Pro Apple Silicon MPS",
+      "status": "complete",
+      "results": {
+        "spatial_pooled": 0.1370,
+        "spatial_raw_mean": 0.1351,
+        "spatial_raw_std": 0.0222,
+        "spatial_lofo_mean": 0.1465,
+        "spatial_lofo_std": 0.0159,
+        "lofo_helped": "4/5",
+        "fault_raw": 0.0601,
+        "fault_lofo": 0.0635,
+        "fault_lofo_std": 0.0077
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.1361, "lofo": 0.1580},
+        {"fold": 1, "raw": 0.1273, "lofo": 0.1418},
+        {"fold": 2, "raw": 0.1475, "lofo": 0.1496},
+        {"fold": 3, "raw": 0.1658, "lofo": 0.1646},
+        {"fold": 4, "raw": 0.0989, "lofo": 0.1185}
+      ]
+    },
+    {
+      "id": "r18e20dt",
+      "name": "ResNet18 20ep Distance-Tversky",
+      "date": "2026-12-01",
+      "wave": 1,
+      "architecture": "resnet18",
+      "epochs": 20,
+      "loss": "distance_tversky",
+      "lossParams": "weight=0.5",
+      "hardware": "M1 Pro Apple Silicon MPS",
+      "bugFix": "PR #49 autograd out= bug",
+      "status": "complete",
+      "results": {
+        "spatial_pooled": 0.1397,
+        "spatial_raw_mean": 0.1416,
+        "spatial_raw_std": 0.0205,
+        "spatial_lofo_mean": 0.1550,
+        "spatial_lofo_std": 0.0211,
+        "lofo_helped": "4/5"
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.1287, "lofo": 0.1547},
+        {"fold": 1, "raw": 0.1138, "lofo": 0.1333},
+        {"fold": 2, "raw": 0.1580, "lofo": 0.1603},
+        {"fold": 3, "raw": 0.1709, "lofo": 0.1914},
+        {"fold": 4, "raw": 0.1366, "lofo": 0.1351}
+      ]
+    },
+    {
+      "id": "ens_r18_r18dt_mean",
+      "name": "50/50 Mean Ensemble (r18e20 + r18e20dt)",
+      "date": "2026-12-01",
+      "wave": 1,
+      "type": "ensemble",
+      "components": ["r18e20", "r18e20dt"],
+      "method": "mean",
+      "status": "complete",
+      "results": {
+        "spatial_pooled": 0.1338,
+        "spatial_raw_mean": 0.1340,
+        "spatial_raw_std": 0.0175,
+        "spatial_lofo_mean": 0.1613,
+        "spatial_lofo_std": 0.0251,
+        "lofo_helped": "5/5"
+      },
+      "folds": [
+        {"fold": 0, "lofo": 0.1433},
+        {"fold": 1, "lofo": 0.1387},
+        {"fold": 2, "lofo": 0.1743},
+        {"fold": 3, "lofo": 0.2049},
+        {"fold": 4, "lofo": 0.1453}
+      ],
+      "notes": "Beats raw on all 5 folds. Fold 3 hits 0.2049."
+    },
+    {
+      "id": "ens_weighted_mean",
+      "name": "Weighted Mean Ensemble",
+      "date": "2026-12-01",
+      "wave": 1,
+      "type": "ensemble",
+      "status": "complete",
+      "results": {
+        "spatial_lofo_mean": 0.1518
+      },
+      "notes": "Overfit winner-take-all"
+    },
+    {
+      "id": "ens_rank_average",
+      "name": "Rank Average Ensemble",
+      "date": "2026-12-01",
+      "wave": 1,
+      "type": "ensemble",
+      "status": "complete",
+      "results": {
+        "spatial_lofo_mean": 0.1627,
+        "spatial_raw_mean": 0.0706
+      },
+      "notes": "High LOFO but raw unusable (0.0706)"
+    },
+    {
+      "id": "cnxv2e15",
+      "name": "ConvNeXtV2-Tiny 15ep Tversky",
+      "date": "2026-12-01",
+      "wave": 2,
+      "architecture": "tu-convnextv2_tiny",
+      "epochs": 15,
+      "loss": "tversky",
+      "hardware": "M4 Pro Apple Silicon MPS",
+      "status": "in_progress",
+      "results": {
+        "fold_0_raw": 0.1455
+      },
+      "folds": [
+        {"fold": 0, "raw": 0.1455}
+      ],
+      "notes": "New single-fold raw leader. +0.0095 over r18e20 fold 0."
+    },
+    {
+      "id": "cnxv2e15dt",
+      "name": "ConvNeXtV2-Tiny 15ep Distance-Tversky",
+      "date": "2026-12-01",
+      "wave": 2,
+      "architecture": "tu-convnextv2_tiny",
+      "epochs": 15,
+      "loss": "distance_tversky",
+      "lossParams": "weight=0.5",
+      "hardware": "M1 Pro Apple Silicon MPS",
+      "status": "launching",
+      "notes": "Launching after pivoting off r18e20sk"
+    }
+  ],
+  "submissions": [
+    {
+      "id": "final-w1-ens-r18-r18dt-thr",
+      "filename": "submissions/final-w1-ens-r18-r18dt-thr.tif",
+      "sha256": "b5f688f8f08ac95e35a995ac9bfe175a2288459e648d76c66984edb279e465bf",
+      "threshold": 0.5006,
+      "positiveFraction": 3.82,
+      "validatorStatus": "OK",
+      "window": 1,
+      "recommended": true,
+      "description": "Window 1 recommended submission"
+    },
+    {
+      "id": "final-w1-ens-r18-r18dt",
+      "filename": "submissions/final-w1-ens-r18-r18dt.tif",
+      "sha256": "02b50634512357cd27c868b83403212ce40b49d8011d285fa0eaf5a971702dfe",
+      "threshold": null,
+      "positiveFraction": null,
+      "validatorStatus": "OK",
+      "window": 1,
+      "description": "Raw mean blend"
+    },
+    {
+      "id": "final-r18e20dt-thr",
+      "filename": "submissions/final-r18e20dt-thr.tif",
+      "sha256": "dac563a677fe92c7fc0c9582ff35a5b917228cf38ab7464f5e4b3315b52875cb",
+      "threshold": 0.0440,
+      "positiveFraction": 6.87,
+      "validatorStatus": "OK",
+      "window": 1
+    },
+    {
+      "id": "final-r18e20-thr",
+      "filename": "submissions/final-r18e20-thr.tif",
+      "sha256": "12750a144fa076cbb40abc4057842f91102243a6b3b4a14a585ba742e89330db",
+      "threshold": 0.17,
+      "positiveFraction": 5.89,
+      "validatorStatus": "OK",
+      "window": 1
+    }
+  ],
+  "methodology": [
+    {
+      "title": "Leak-Free LOFO Threshold Calibration",
+      "description": "Honest leave-one-fold-out threshold calibration ensuring no data leakage across validation folds."
+    },
+    {
+      "title": "Multi-Split Validation",
+      "description": "Three validation strategies: spatial CV, fault-view CV, and trace-view CV for comprehensive performance assessment."
+    },
+    {
+      "title": "PyTorch Autograd Bug Fix",
+      "description": "Fixed critical autograd out= bug in distance_tversky.py (PR #49), enabling proper gradient flow."
+    },
+    {
+      "title": "Two-Mac Parallel Sprint",
+      "description": "M4 Pro + M1 Pro Apple Silicon MPS architecture for concurrent training across multiple experiments."
+    },
+    {
+      "title": "Upcoming Enhancements",
+      "description": "Planned: 4-model cross-backbone ensemble, 8-way test-time augmentation (TTA), connected-component post-processing."
+    }
+  ],
+  "complementarity": {
+    "description": "r18e20 excels in folds 0-1, r18e20dt excels in folds 2-4. The 50/50 mean ensemble beats raw on all 5 folds.",
+    "models": ["r18e20", "r18e20dt"],
+    "foldStrengths": {
+      "r18e20": [0, 1],
+      "r18e20dt": [2, 3, 4]
+    }
+  }
+}
