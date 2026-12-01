@@ -256,7 +256,6 @@ def main() -> int:
 
     try:
         import torch
-        from segmentation_models_pytorch import Unet
         from torch import optim
         from torch.nn import functional
         from torch.utils.data import DataLoader, Dataset
@@ -267,6 +266,8 @@ def main() -> int:
         raise SystemExit(
             "ML dependencies are missing. Install with uv sync --extra ml --extra cpu --extra dev."
         ) from exc
+    
+    from gems.model_factory import build_segmentation_model
 
     class WindowDataset(Dataset):
         def __len__(self) -> int:
@@ -291,7 +292,9 @@ def main() -> int:
         device = torch.device("mps")
     else:
         device = torch.device("cpu")
-    print(f"device={device} encoder={config['model']['encoder']}")
+    
+    model_family = config["model"].get("family")
+    print(f"device={device} family={model_family or 'unet'} encoder={config['model']['encoder']}")
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -303,7 +306,8 @@ def main() -> int:
         shuffle=True,
         generator=generator,
     )
-    model = Unet(
+    model = build_segmentation_model(
+        family=model_family,
         encoder_name=config["model"]["encoder"],
         encoder_weights=config["model"]["encoder_weights"],
         in_channels=features.shape[-1],
@@ -581,6 +585,7 @@ def main() -> int:
             "training_loss_mask": "supervised_pixels_only" if masked_supervision else None,
             "training_loss": loss_descriptor,
             "min_training_fraction": args.min_training_fraction if masked_supervision else 1.0,
+            "model_family": model_family or "unet",
             "encoder": config["model"]["encoder"],
             "windows": len(origins),
             "positive_windows": n_positive,
