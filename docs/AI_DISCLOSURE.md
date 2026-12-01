@@ -1631,3 +1631,13 @@ trainer, scorer, LOFO calibration and validator; the new logic is an
 all-folds exact threshold fit, a degenerate-output guard, and an
 incumbent comparison with SHA256 protocol checks. Verified by CI; no
 competition data was read, no model trained on this VM, no submission made.
+
+## 2026-12-01 — Window 2 geophysical ridges, ComCat prior, pixel meta-stacker
+
+Cursor Grok 4.7, running as a cloud coding agent, wrote:
+
+- `src/gems/geophysical_ridges.py` and `scripts/compute_geophysical_ridges.py` (Blakely–Simpson HGM ridges, FFT vertical derivative, tilt-derivative zero crossings);
+- `src/gems/seismicity_comcat.py` and `scripts/fetch_comcat_seismicity.py` (USGS ComCat density, moment, and coherence), plus the ComCat row in `docs/EXTERNAL_DATA_LEDGER.md`;
+- the spatial LOFO LightGBM / HistGradientBoosting path in `src/gems/meta_stacker.py` and `scripts/train_meta_stacker.py`.
+
+The agent also added the unit tests for those three paths and the short verification note in `docs/MATH_RESEARCH.md`. No competition rasters were read, no ComCat or potential-field tiles were committed, no model was trained on official labels, and no submission was uploaded. Synthetic tests only.

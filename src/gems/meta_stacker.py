@@ -10,20 +10,28 @@ Key components:
 - Mode A: Low-DOF parametric distance-kernel + ridge decoder (zero overfitting risk)
 - Mode B: Full L2-regularized logistic meta-stacker with spatial sample weighting
 - Strict leak-free LOFO evaluation on spatial cross-validation folds
+
+The second half of this module is a 5-fold spatial pixel meta-stacker. It
+trains LightGBM when that package is installed and otherwise falls back to
+``sklearn.ensemble.HistGradientBoostingClassifier``. Each fold is fit only on
+the other folds. The reported score freezes a distance-weighted Tversky
+threshold on those folds and evaluates it once on the held-out fold.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, maximum_filter
+from scipy.ndimage import binary_dilation, gaussian_filter, maximum_filter, uniform_filter
 from scipy.optimize import minimize
 from scipy.special import expit
 
-from gems.calibration import exact_threshold_curve
+from gems.calibration import binary_threshold, exact_threshold_curve
+from gems.metric import distance_weighted_tversky
 
 
 def oriented_ridge_response(
@@ -802,3 +810,716 @@ def evaluate_lofo_meta_stacker(
         full_map_parametric_prob=full_map_parametric_prob,
         full_map_stacker_prob=full_map_stacker_prob,
     )
+
+
+
+# ---------------------------------------------------------------------------
+# 5-fold spatial LOFO pixel meta-stacker (LightGBM or HistGradientBoosting)
+# ---------------------------------------------------------------------------
+
+_LOGIT_EPS = 1e-4
+_WINDOW_STATS = ("mean", "max", "std", "dircon")
+
+
+@dataclass(frozen=True)
+class GBMStackerConfig:
+    """Sampling, tree, and metric settings for the pixel meta-stacker."""
+
+    neg_ratio: float = 3.0
+    hard_neg_fraction: float = 0.5
+    hard_quantile: float = 0.9
+    hard_radius_px: int = 3
+    n_estimators: int = 200
+    learning_rate: float = 0.05
+    max_depth: int = 6
+    num_leaves: int = 31
+    window_sizes: tuple[int, ...] = (3, 5)
+    seed: int = 20260922
+    alpha: float = 0.2
+    beta: float = 0.8
+    radius_pixels: float = 3.0
+    backend: str = "auto"
+    use_ridge_nms: bool = False
+    nms_half_width: float = 1.5
+
+
+@dataclass
+class GBMStackerModel:
+    """A fitted pixel meta-stacker and the feature layout it was trained on."""
+
+    backend: str
+    estimator: Any
+    feature_names: tuple[str, ...]
+    importances: dict[str, float]
+
+
+@dataclass
+class SpatialLOFOResult:
+    """Leak-free spatial LOFO scores, stitched probabilities, and importances."""
+
+    backend: str
+    feature_names: tuple[str, ...]
+    lofo_score_mean: float
+    oracle_sweep_score_mean: float
+    ridge_nms_score_mean: float | None
+    per_fold: list[dict[str, Any]]
+    feature_importances: dict[str, float]
+    stitched_prob: np.ndarray
+    full_map_prob: np.ndarray | None
+    full_map_model: GBMStackerModel | None
+
+
+def resolve_backend(requested: str = "auto") -> str:
+    """Prefer LightGBM. Fall back to sklearn's histogram gradient booster.
+
+    Neither package needs a local C toolchain: both ship wheels. ``auto`` uses
+    LightGBM when ``import lightgbm`` succeeds.
+    """
+    if requested not in {"auto", "lightgbm", "hist_gradient_boosting"}:
+        raise ValueError("backend must be auto, lightgbm, or hist_gradient_boosting")
+    has_lgb = _module_available("lightgbm")
+    if requested == "lightgbm" or (requested == "auto" and has_lgb):
+        if not has_lgb:
+            raise ImportError("lightgbm is not installed")
+        return "lightgbm"
+    if not _module_available("sklearn"):
+        raise ImportError(
+            "pixel meta-stacker needs lightgbm or scikit-learn "
+            "(sklearn.ensemble.HistGradientBoostingClassifier)"
+        )
+    return "hist_gradient_boosting"
+
+
+def _module_available(name: str) -> bool:
+    try:
+        __import__(name)
+    except ImportError:
+        return False
+    return True
+
+
+def probabilities_to_logits(prob: np.ndarray) -> np.ndarray:
+    """Clip to ``(eps, 1-eps)`` and return a finite logit. Non-finite inputs become 0."""
+    values = np.nan_to_num(np.asarray(prob, dtype=np.float64), nan=0.0, posinf=1.0, neginf=0.0)
+    values = np.clip(values, _LOGIT_EPS, 1.0 - _LOGIT_EPS)
+    return np.log(values / (1.0 - values)).astype(np.float32)
+
+
+def pixel_feature_names(
+    n_models: int,
+    n_aux: int,
+    window_sizes: Sequence[int] = (3, 5),
+) -> tuple[str, ...]:
+    """Names for :func:`build_pixel_features`, in column order."""
+    if n_models < 1:
+        raise ValueError("at least one base model is required")
+    names: list[str] = []
+    for index in range(n_models):
+        names.append(f"m{index}_prob")
+        names.append(f"m{index}_logit")
+        for size in window_sizes:
+            for stat in _WINDOW_STATS:
+                names.append(f"m{index}_logit_w{int(size)}_{stat}")
+    for index in range(n_aux):
+        names.append(f"aux{index}")
+    return tuple(names)
+
+
+def _as_model_stack(base_probs: np.ndarray, shape: tuple[int, int] | None = None) -> np.ndarray:
+    array = np.asarray(base_probs, dtype=np.float32)
+    if array.ndim == 2:
+        array = array[None, :, :]
+    if array.ndim != 3:
+        raise ValueError(f"base probabilities must be (H, W) or (M, H, W), got {array.shape}")
+    if shape is not None and array.shape[1:] != shape:
+        raise ValueError(f"base probability shape {array.shape[1:]} != {shape}")
+    return array
+
+
+def _as_aux_stack(aux: np.ndarray | None, shape: tuple[int, int]) -> np.ndarray:
+    if aux is None:
+        return np.zeros((0, *shape), dtype=np.float32)
+    array = np.asarray(aux, dtype=np.float32)
+    if array.ndim == 2:
+        array = array[None, :, :]
+    if array.ndim != 3 or array.shape[1:] != shape:
+        raise ValueError(f"aux stack must be (A, H, W) with shape {shape}, got {array.shape}")
+    return np.nan_to_num(array, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def _directional_contrast(values: np.ndarray, size: int) -> np.ndarray:
+    """Max excess of the center logit over the mean of a directional pair.
+
+    For each of the four principal directions and each offset inside the
+    window, this is ``|z[c] - 0.5 (z[c-d] + z[c+d])|``. A thin fault-like
+    ridge scores high across strike. A flat neighborhood scores 0.
+    """
+    radius = int(size) // 2
+    if radius < 1:
+        return np.zeros(values.shape, dtype=np.float32)
+    height, width = values.shape
+    padded = np.pad(np.asarray(values, dtype=np.float64), radius, mode="edge")
+    center = padded[radius : radius + height, radius : radius + width]
+    best = np.zeros(values.shape, dtype=np.float64)
+    for step in range(1, radius + 1):
+        for dy, dx in ((step, 0), (0, step), (step, step), (step, -step)):
+            plus = padded[radius + dy : radius + dy + height, radius + dx : radius + dx + width]
+            minus = padded[radius - dy : radius - dy + height, radius - dx : radius - dx + width]
+            best = np.maximum(best, np.abs(center - 0.5 * (plus + minus)))
+    return best.astype(np.float32)
+
+
+def _neighborhood_maps(logit: np.ndarray, size: int) -> dict[str, np.ndarray]:
+    window = int(size)
+    if window < 1 or window % 2 == 0:
+        raise ValueError(f"neighborhood size must be a positive odd integer, got {size}")
+    mean = uniform_filter(logit, size=window, mode="nearest")
+    second = uniform_filter(logit * logit, size=window, mode="nearest")
+    std = np.sqrt(np.maximum(second - mean * mean, 0.0))
+    peak = maximum_filter(logit, size=window, mode="nearest")
+    return {
+        "mean": mean.astype(np.float32),
+        "max": peak.astype(np.float32),
+        "std": std.astype(np.float32),
+        "dircon": _directional_contrast(logit, window),
+    }
+
+
+def build_pixel_features(
+    base_probs: np.ndarray,
+    aux: np.ndarray | None = None,
+    window_sizes: Sequence[int] = (3, 5),
+) -> tuple[np.ndarray, tuple[str, ...]]:
+    """Per-pixel features from base probabilities and optional auxiliary channels.
+
+    For each base model: the probability, its logit, and the 3×3 / 5×5 mean,
+    max, standard deviation, and directional contrast of that logit. Auxiliary
+    channels are appended as-is (non-finite values become 0). The array is
+    finite float32 with shape ``(H, W, F)``.
+    """
+    stack = _as_model_stack(base_probs)
+    n_models, height, width = stack.shape
+    aux_stack = _as_aux_stack(aux, (height, width))
+    columns: list[np.ndarray] = []
+    for index in range(n_models):
+        prob = np.nan_to_num(stack[index], nan=0.0, posinf=1.0, neginf=0.0)
+        prob = np.clip(prob, 0.0, 1.0).astype(np.float32)
+        logit = probabilities_to_logits(prob)
+        columns.append(prob)
+        columns.append(logit)
+        for size in window_sizes:
+            stats = _neighborhood_maps(logit, int(size))
+            for stat in _WINDOW_STATS:
+                columns.append(stats[stat])
+    for index in range(aux_stack.shape[0]):
+        columns.append(aux_stack[index])
+    features = np.stack(columns, axis=-1).astype(np.float32, copy=False)
+    features = np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
+    names = pixel_feature_names(n_models, int(aux_stack.shape[0]), window_sizes)
+    if features.shape[-1] != len(names):
+        raise RuntimeError("feature name count does not match the feature array")
+    return np.ascontiguousarray(features), names
+
+
+def sample_pixel_indices(
+    truth: np.ndarray,
+    eligible: np.ndarray,
+    hardness: np.ndarray,
+    *,
+    neg_ratio: float,
+    hard_fraction: float,
+    hard_quantile: float,
+    hard_radius: int,
+    rng: np.random.RandomState,
+) -> tuple[np.ndarray, np.ndarray]:
+    """All eligible positives plus a balanced negative draw.
+
+    A fraction ``hard_fraction`` of the negatives is drawn from pixels at or
+    above ``hard_quantile`` of the eligible-negative hardness (the base-model
+    logit), dilated by ``hard_radius`` pixels. The rest are uniform background.
+    Returns flat indices and binary labels. An empty positive set returns empty
+    arrays.
+    """
+    if neg_ratio < 0 or not 0.0 <= hard_fraction <= 1.0:
+        raise ValueError("neg_ratio must be >= 0 and hard_fraction must be in [0, 1]")
+    if not 0.0 <= hard_quantile <= 1.0:
+        raise ValueError("hard_quantile must be in [0, 1]")
+    labels = np.asarray(truth, dtype=bool)
+    mask = np.asarray(eligible, dtype=bool)
+    if labels.shape != mask.shape or hardness.shape != labels.shape:
+        raise ValueError("truth, eligible, and hardness must share a shape")
+    pos = np.flatnonzero((mask & labels).ravel())
+    neg = np.flatnonzero((mask & ~labels).ravel())
+    if pos.size == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int8)
+    n_neg = min(int(neg.size), round(float(neg_ratio) * float(pos.size)))
+    if n_neg <= 0 or neg.size == 0:
+        return pos.astype(np.int64), np.ones(pos.size, dtype=np.int8)
+    n_hard = min(n_neg, round(float(hard_fraction) * float(n_neg)))
+    hard_values = np.asarray(hardness, dtype=np.float64).ravel()[neg]
+    threshold = float(np.quantile(hard_values, hard_quantile)) if hard_values.size else np.inf
+    seed = np.zeros(labels.shape, dtype=bool)
+    seed.ravel()[neg[hard_values >= threshold]] = True
+    if hard_radius > 0 and seed.any():
+        seed = binary_dilation(seed, iterations=int(hard_radius))
+    hard_pool = np.flatnonzero((seed & mask & ~labels).ravel())
+    if hard_pool.size == 0:
+        hard_pool = neg
+    chosen_hard = _weighted_choice(
+        hard_pool,
+        np.maximum(hard_values_for(hardness, hard_pool), 0.0),
+        n_hard,
+        rng,
+    )
+    remaining = np.setdiff1d(neg, chosen_hard, assume_unique=False)
+    n_background = n_neg - int(chosen_hard.size)
+    if n_background > 0 and remaining.size:
+        take = min(n_background, int(remaining.size))
+        chosen_bg = rng.choice(remaining, size=take, replace=False)
+    else:
+        chosen_bg = np.empty(0, dtype=np.int64)
+    neg_idx = np.concatenate([chosen_hard, np.asarray(chosen_bg, dtype=np.int64)])
+    indices = np.concatenate([pos.astype(np.int64), neg_idx])
+    target = np.concatenate(
+        [np.ones(pos.size, dtype=np.int8), np.zeros(neg_idx.size, dtype=np.int8)]
+    )
+    return indices, target
+
+
+def hard_values_for(hardness: np.ndarray, flat_index: np.ndarray) -> np.ndarray:
+    """Hardness sampled at flat pixel indices, with non-finite values set to 0."""
+    values = np.asarray(hardness, dtype=np.float64).ravel()[flat_index]
+    return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def _weighted_choice(
+    indices: np.ndarray,
+    weights: np.ndarray,
+    n_take: int,
+    rng: np.random.RandomState,
+) -> np.ndarray:
+    pool = np.asarray(indices, dtype=np.int64)
+    if n_take <= 0 or pool.size == 0:
+        return np.empty(0, dtype=np.int64)
+    if pool.size <= n_take:
+        return pool.copy()
+    weight = np.asarray(weights, dtype=np.float64)
+    weight = np.maximum(np.nan_to_num(weight, nan=0.0, posinf=0.0, neginf=0.0), 0.0)
+    # A floor keeps every candidate eligible. Hardness still dominates the draw.
+    weight = weight + 1e-3
+    if weight.shape != pool.shape or not np.isfinite(weight).all():
+        weight = np.ones(pool.size, dtype=np.float64)
+    weight = weight / weight.sum()
+    return np.asarray(rng.choice(pool, size=int(n_take), replace=False, p=weight), dtype=np.int64)
+
+
+def _make_estimator(backend: str, n_samples: int, config: GBMStackerConfig) -> Any:
+    min_leaf = max(1, min(20, max(1, int(n_samples) // 20)))
+    if backend == "lightgbm":
+        import lightgbm as lgb
+
+        return lgb.LGBMClassifier(
+            n_estimators=int(config.n_estimators),
+            learning_rate=float(config.learning_rate),
+            max_depth=int(config.max_depth),
+            num_leaves=int(config.num_leaves),
+            min_child_samples=min_leaf,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            reg_lambda=1.0,
+            objective="binary",
+            class_weight="balanced",
+            random_state=int(config.seed),
+            verbosity=-1,
+            n_jobs=1,
+        )
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    return HistGradientBoostingClassifier(
+        max_iter=int(config.n_estimators),
+        learning_rate=float(config.learning_rate),
+        max_depth=int(config.max_depth),
+        max_leaf_nodes=int(config.num_leaves),
+        min_samples_leaf=min_leaf,
+        l2_regularization=1.0,
+        early_stopping=False,
+        class_weight="balanced",
+        random_state=int(config.seed),
+    )
+
+
+def _positive_proba(estimator: Any, features: np.ndarray) -> np.ndarray:
+    probabilities = np.asarray(estimator.predict_proba(features), dtype=np.float64)
+    classes = [int(value) for value in estimator.classes_]
+    if 1 not in classes:
+        return np.zeros(features.shape[0], dtype=np.float64)
+    return probabilities[:, classes.index(1)]
+
+
+def _importances(
+    estimator: Any,
+    names: tuple[str, ...],
+    rows: np.ndarray,
+    target: np.ndarray,
+) -> dict[str, float]:
+    """Normalized non-negative importance, one share per feature name.
+
+    LightGBM exposes gain importances. ``HistGradientBoostingClassifier`` does
+    not, so that backend uses permutation importance on the training rows
+    (accuracy drop). Shares sum to 1 when any feature is used.
+    """
+    if hasattr(estimator, "feature_importances_"):
+        values = np.asarray(estimator.feature_importances_, dtype=np.float64)
+    elif hasattr(estimator, "booster_"):
+        values = np.asarray(
+            estimator.booster_.feature_importance(importance_type="gain"),
+            dtype=np.float64,
+        )
+    else:
+        from sklearn.inspection import permutation_importance
+
+        scored = permutation_importance(
+            estimator,
+            rows,
+            target,
+            n_repeats=4,
+            random_state=0,
+            scoring="accuracy",
+            n_jobs=1,
+        )
+        values = np.asarray(scored.importances_mean, dtype=np.float64)
+    values = np.maximum(np.nan_to_num(values, nan=0.0), 0.0)
+    if values.shape != (len(names),):
+        values = np.zeros(len(names), dtype=np.float64)
+    total = float(values.sum())
+    shares = values / total if total > 0.0 else values
+    return {name: float(share) for name, share in zip(names, shares, strict=True)}
+
+
+def fit_gbm_stacker(
+    features: np.ndarray,
+    indices: np.ndarray,
+    labels: np.ndarray,
+    names: tuple[str, ...],
+    config: GBMStackerConfig,
+    backend: str | None = None,
+) -> GBMStackerModel:
+    """Fit one tree ensemble on the sampled rows of an ``(H, W, F)`` feature cube."""
+    cube = np.asarray(features, dtype=np.float32)
+    flat = cube.reshape(-1, cube.shape[-1])
+    rows = flat[np.asarray(indices, dtype=np.int64)]
+    target = np.asarray(labels, dtype=np.int8)
+    if rows.shape[0] != target.shape[0]:
+        raise ValueError("indices and labels must have the same length")
+    rows = np.nan_to_num(rows, nan=0.0, posinf=0.0, neginf=0.0)
+    chosen = resolve_backend(config.backend if backend is None else backend)
+    estimator = _make_estimator(chosen, rows.shape[0], config)
+    estimator.fit(rows, target)
+    return GBMStackerModel(
+        backend=chosen,
+        estimator=estimator,
+        feature_names=tuple(names),
+        importances=_importances(estimator, tuple(names), rows, target),
+    )
+
+
+def predict_gbm_stacker(
+    features: np.ndarray,
+    model: GBMStackerModel,
+    valid_mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Probability map in ``[0, 1]``. Pixels outside ``valid_mask`` are NaN."""
+    cube = np.asarray(features, dtype=np.float32)
+    if cube.shape[-1] != len(model.feature_names):
+        raise ValueError(
+            f"feature count {cube.shape[-1]} != model features {len(model.feature_names)}"
+        )
+    height, width, count = cube.shape
+    flat = np.nan_to_num(cube.reshape(-1, count), nan=0.0, posinf=0.0, neginf=0.0)
+    probability = np.clip(_positive_proba(model.estimator, flat), 0.0, 1.0).astype(np.float32)
+    probability = probability.reshape(height, width)
+    if valid_mask is not None:
+        mask = np.asarray(valid_mask, dtype=bool)
+        if mask.shape != (height, width):
+            raise ValueError("valid_mask must match the feature map")
+        probability = np.where(mask, probability, np.nan).astype(np.float32)
+    return probability
+
+
+def _threshold_on(prob: np.ndarray, truth: np.ndarray, mask: np.ndarray, config: GBMStackerConfig) -> float:
+    if not np.any(mask):
+        return 0.5
+    try:
+        curve = exact_threshold_curve(
+            prob,
+            truth,
+            valid_mask=mask,
+            alpha=config.alpha,
+            beta=config.beta,
+            radius_pixels=config.radius_pixels,
+        )
+    except ValueError:
+        return 0.5
+    return float(curve.best_threshold)
+
+
+def _score_at(
+    prob: np.ndarray,
+    truth: np.ndarray,
+    mask: np.ndarray,
+    threshold: float,
+    config: GBMStackerConfig,
+) -> float:
+    if not np.any(mask):
+        return 0.0
+    binary = binary_threshold(prob, threshold)
+    return float(
+        distance_weighted_tversky(
+            binary,
+            truth,
+            alpha=config.alpha,
+            beta=config.beta,
+            radius_pixels=config.radius_pixels,
+            valid_mask=mask,
+        )
+    )
+
+
+def _oracle_sweep(
+    prob: np.ndarray,
+    truth: np.ndarray,
+    mask: np.ndarray,
+    config: GBMStackerConfig,
+) -> tuple[float, float]:
+    if not np.any(mask):
+        return 0.5, 0.0
+    try:
+        curve = exact_threshold_curve(
+            prob,
+            truth,
+            valid_mask=mask,
+            alpha=config.alpha,
+            beta=config.beta,
+            radius_pixels=config.radius_pixels,
+        )
+    except ValueError:
+        return 0.5, 0.0
+    return float(curve.best_threshold), float(curve.scores.max())
+
+
+def _ridge_nms_score(
+    prob: np.ndarray,
+    truth: np.ndarray,
+    mask: np.ndarray,
+    threshold: float,
+    config: GBMStackerConfig,
+) -> float:
+    from gems.postprocess import oriented_ridge_nms
+
+    binary = np.asarray(binary_threshold(prob, threshold) >= 0.5)
+    thinned = oriented_ridge_nms(prob, mask=binary, half_width=float(config.nms_half_width))
+    return float(
+        distance_weighted_tversky(
+            thinned.astype(np.float64),
+            truth,
+            alpha=config.alpha,
+            beta=config.beta,
+            radius_pixels=config.radius_pixels,
+            valid_mask=mask,
+        )
+    )
+
+
+def _fit_one_fold(
+    features: np.ndarray,
+    names: tuple[str, ...],
+    truth: np.ndarray,
+    eligible: np.ndarray,
+    hardness: np.ndarray,
+    config: GBMStackerConfig,
+    fold_id: int,
+) -> tuple[np.ndarray | None, GBMStackerModel | None, str | None]:
+    rng = np.random.RandomState(int(config.seed) + int(fold_id))
+    indices, labels = sample_pixel_indices(
+        truth,
+        eligible,
+        hardness,
+        neg_ratio=config.neg_ratio,
+        hard_fraction=config.hard_neg_fraction,
+        hard_quantile=config.hard_quantile,
+        hard_radius=config.hard_radius_px,
+        rng=rng,
+    )
+    if labels.size < 8 or np.unique(labels).size < 2:
+        return None, None, "skipped: training sample has one class or fewer than 8 pixels"
+    model = fit_gbm_stacker(features, indices, labels, names, config)
+    prediction = predict_gbm_stacker(features, model, valid_mask=None)
+    return prediction, model, None
+
+
+def evaluate_spatial_lofo_gbm(
+    base_probs: np.ndarray,
+    truth: np.ndarray,
+    fold_ids: np.ndarray,
+    aux: np.ndarray | None = None,
+    valid_mask: np.ndarray | None = None,
+    known_faults: np.ndarray | None = None,
+    config: GBMStackerConfig | None = None,
+    full_base_probs: np.ndarray | None = None,
+    full_aux: np.ndarray | None = None,
+) -> SpatialLOFOResult:
+    """Leak-free spatial LOFO for the pixel meta-stacker.
+
+    Fold ``k`` is fit only on pixels whose fold id is not ``k``. The frozen
+    threshold is the distance-weighted Tversky maximizer on those training
+    folds (labels the model was allowed to see) and is scored once on fold
+    ``k``. ``oracle_sweep_score`` refits that threshold on fold ``k``; it is a
+    fit score, not a generalization score.
+
+    When ``known_faults`` is set, those pixels are excluded from the training
+    sample and from the headline score, and an unmasked score is still
+    recorded. ``use_ridge_nms`` also scores oriented ridge thinning (PR #62)
+    inside the frozen threshold mask.
+
+    ``full_base_probs`` refits on every fold's out-of-fold features and
+    predicts that full-map stack. The refit does not look at a hidden test
+    label raster; it uses the same public truth used for LOFO.
+    """
+    config = GBMStackerConfig() if config is None else config
+    stack = _as_model_stack(base_probs)
+    _n_models, height, width = stack.shape
+    labels = np.asarray(truth, dtype=bool)
+    folds = np.asarray(fold_ids)
+    if labels.shape != (height, width) or folds.shape != (height, width):
+        raise ValueError("truth and fold_ids must match the base probability grid")
+    if valid_mask is None:
+        valid = np.ones((height, width), dtype=bool)
+    else:
+        valid = np.asarray(valid_mask, dtype=bool)
+        if valid.shape != (height, width):
+            raise ValueError("valid_mask must match the base probability grid")
+    known = None if known_faults is None else np.asarray(known_faults, dtype=bool)
+    if known is not None and known.shape != (height, width):
+        raise ValueError("known_faults must match the base probability grid")
+    features, names = build_pixel_features(stack, aux, config.window_sizes)
+    hardness = np.max(probabilities_to_logits(stack), axis=0)
+    fold_values = sorted(int(value) for value in np.unique(folds[valid]) if int(value) >= 0)
+    if len(fold_values) < 2:
+        raise ValueError(f"need at least 2 fold ids, found {fold_values}")
+
+    stitched = np.full((height, width), np.nan, dtype=np.float32)
+    per_fold: list[dict[str, Any]] = []
+    importance_sum = np.zeros(len(names), dtype=np.float64)
+    n_fit = 0
+    backend = resolve_backend(config.backend)
+
+    for fold_id in fold_values:
+        test_mask = valid & (folds == fold_id)
+        train_mask = valid & (folds >= 0) & (folds != fold_id)
+        eligible = train_mask if known is None else train_mask & ~known
+        prediction, model, warning = _fit_one_fold(
+            features, names, labels, eligible, hardness, config, fold_id
+        )
+        if prediction is None:
+            prediction = np.zeros((height, width), dtype=np.float32)
+        else:
+            assert model is not None
+            importance_sum += np.array([model.importances[name] for name in names])
+            n_fit += 1
+            backend = model.backend
+        stitched = np.where(test_mask, prediction, stitched).astype(np.float32)
+        calibrate_on = eligible if known is not None else train_mask
+        threshold = _threshold_on(prediction, labels, calibrate_on, config)
+        headline_mask = test_mask if known is None else test_mask & ~known
+        frozen = _score_at(prediction, labels, headline_mask, threshold, config)
+        unmasked = (
+            None
+            if known is None
+            else _score_at(prediction, labels, test_mask, threshold, config)
+        )
+        _oracle_threshold, oracle_score = _oracle_sweep(prediction, labels, test_mask, config)
+        nms_score = None
+        if config.use_ridge_nms and warning is None:
+            nms_score = _ridge_nms_score(prediction, labels, headline_mask, threshold, config)
+        per_fold.append(
+            {
+                "fold": int(fold_id),
+                "threshold": threshold,
+                "score": frozen,
+                "score_unmasked": unmasked,
+                "oracle_sweep_score": oracle_score,
+                "ridge_nms_score": nms_score,
+                "n_eval_pixels": int(headline_mask.sum()),
+                "warning": warning,
+            }
+        )
+
+    def _mean(key: str) -> float:
+        values = [float(row[key]) for row in per_fold if row[key] is not None]
+        return float(np.mean(values)) if values else 0.0
+
+    if n_fit:
+        shares = importance_sum / n_fit
+        importances = {name: float(value) for name, value in zip(names, shares, strict=True)}
+    else:
+        importances = {name: 0.0 for name in names}
+
+    full_prob = None
+    full_model = None
+    if full_base_probs is not None:
+        full_model = _fit_all_folds(
+            stack, labels, folds, valid, known, names, features, config
+        )
+        full_features, full_names = build_pixel_features(
+            full_base_probs,
+            aux if full_aux is None else full_aux,
+            config.window_sizes,
+        )
+        if full_names != full_model.feature_names:
+            raise ValueError("full-map features do not match the OOF feature layout")
+        full_prob = predict_gbm_stacker(full_features, full_model, valid_mask=valid)
+        importances = dict(full_model.importances)
+
+    nms_values = [row["ridge_nms_score"] for row in per_fold if row["ridge_nms_score"] is not None]
+    return SpatialLOFOResult(
+        backend=backend,
+        feature_names=names,
+        lofo_score_mean=_mean("score"),
+        oracle_sweep_score_mean=_mean("oracle_sweep_score"),
+        ridge_nms_score_mean=float(np.mean(nms_values)) if nms_values else None,
+        per_fold=per_fold,
+        feature_importances=importances,
+        stitched_prob=stitched,
+        full_map_prob=full_prob,
+        full_map_model=full_model,
+    )
+
+
+def _fit_all_folds(
+    stack: np.ndarray,
+    labels: np.ndarray,
+    folds: np.ndarray,
+    valid: np.ndarray,
+    known: np.ndarray | None,
+    names: tuple[str, ...],
+    features: np.ndarray,
+    config: GBMStackerConfig,
+) -> GBMStackerModel:
+    eligible = valid & (folds >= 0)
+    if known is not None:
+        eligible = eligible & ~known
+    hardness = np.max(probabilities_to_logits(stack), axis=0)
+    rng = np.random.RandomState(int(config.seed))
+    indices, target = sample_pixel_indices(
+        labels,
+        eligible,
+        hardness,
+        neg_ratio=config.neg_ratio,
+        hard_fraction=config.hard_neg_fraction,
+        hard_quantile=config.hard_quantile,
+        hard_radius=config.hard_radius_px,
+        rng=rng,
+    )
+    if target.size < 8 or np.unique(target).size < 2:
+        raise ValueError("full-map refit has one class or fewer than 8 pixels")
+    return fit_gbm_stacker(features, indices, target, names, config)

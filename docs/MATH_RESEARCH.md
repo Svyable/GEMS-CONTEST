@@ -135,3 +135,19 @@ conventional loss, multiscale wavelet energy entropy, incomplete-label-aware
 background weighting, then geometry continuation/topology ablations. The checked
 source ledger and marginal-gain derivation are in
 [the research note](research/METRIC_AWARE_RESEARCH_2026-10-10.md).
+
+## Window 2 geophysical priors (2026-12-01)
+
+These are classical potential-field and seismicity operators, not OpenAI
+catalogue theorems. The GEMS connection is direct: gravity and magnetic bands
+are competition inputs, and the published objective credits a trace within
+3 pixels (300 m).
+
+| Operator | Source | GEMS connection | Verification |
+| --- | --- | --- | --- |
+| HGM + Blakely–Simpson score 0..4, prominence, 3 px decay | Blakely & Simpson 1986; Grauch & Cordell 1987 | Horizontal-gradient ridges of Bouguer / RTP grids are candidate contacts. Decay uses the official triangular kernel. | **Unit-tested** on synthetic contacts, peaks, and NaN holes (`src/gems/geophysical_ridges.py`). No official-raster score. |
+| FFT `\|k\|` vertical derivative and TDR zero crossing | Miller & Singh 1994 | TDR changes sign across a concealed contact. Computed on the same grids as the HGM. | **Unit-tested** on a Gaussian source (positive core, surrounding sign change). No official-raster score. |
+| ComCat KDE, log moment `10**(1.5 M + 9.1)`, structure-tensor coherence | USGS ComCat (public domain); Hanks & Kanamori; Segall / Bürgmann active-tectonics use of seismicity | Epicenter lineaments are a spatial prior for Walker Lane / Central Nevada Seismic Belt corridors. Not labels. | **Unit-tested** offline with local GeoJSON and a fake HTTP client (`src/gems/seismicity_comcat.py`). No official-raster score. |
+| 5-fold spatial LOFO pixel stacker | Distance-weighted Tversky, α=0.2, β=0.8, R=3 | Combines OOF logits, neighborhood contrast, and the priors above. Threshold is frozen on the training folds. | **Unit-tested** leak check (held-out labels do not change that fold's probabilities) and synthetic CLI. No official-raster score. |
+
+Do not treat a synthetic Tversky number from these tests as a leaderboard estimate.

@@ -18,6 +18,14 @@ usage:
       --out-json runs/meta-stacker/lofo-results.json \\
       --out-tif-parametric runs/meta-stacker/full-parametric.tif \\
       --out-tif-stacker runs/meta-stacker/full-stacker.tif
+
+  train_meta_stacker.py --oof-tifs runs/oof_a.tif runs/oof_b.tif \\
+      --aux-npy outputs/lidar.npy outputs/macrostrat.npy outputs/ridges.npy outputs/comcat.npy \\
+      --folds data/processed/cv-spatial-v1.tif \\
+      --truth data/raw/existing_faults.tif \\
+      --full-map-preds runs/full_a.tif runs/full_b.tif \\
+      --out-tif runs/meta/full.tif \\
+      --out-json runs/meta/metrics.json
 """
 
 from __future__ import annotations
@@ -35,7 +43,11 @@ sys.path.insert(0, str(REPO / "src"))
 
 from gems.calibration import binary_threshold, exact_threshold_curve
 from gems.data import sha256_file
-from gems.meta_stacker import evaluate_lofo_meta_stacker
+from gems.meta_stacker import (
+    GBMStackerConfig,
+    evaluate_lofo_meta_stacker,
+    evaluate_spatial_lofo_gbm,
+)
 from gems.submission import validate_submission
 
 
@@ -134,7 +146,7 @@ def save_probability_map(
         dst.write(prob_map.astype(np.float32), 1)
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -142,8 +154,62 @@ def main() -> int:
     parser.add_argument(
         "--oof-probs",
         nargs="+",
-        required=True,
-        help="OOF probability map patterns with {k} placeholder (e.g., runs/wave1/fold-{k}.tif)",
+        help="Distance-kernel mode: OOF probability patterns with {k} (runs/wave1/fold-{k}.tif)",
+    )
+    parser.add_argument(
+        "--oof-tifs",
+        nargs="+",
+        help="GBM mode: stitched OOF probability GeoTIFFs, or patterns containing {k}",
+    )
+    parser.add_argument(
+        "--oof-npz",
+        nargs="+",
+        help="GBM mode: npz files with array 'probs' (M,H,W) or 'prob' (H,W)",
+    )
+    parser.add_argument(
+        "--aux-npy",
+        nargs="+",
+        help="Optional auxiliary prior stacks (.npy, (H,W) or (C,H,W))",
+    )
+    parser.add_argument(
+        "--aux-tif",
+        nargs="+",
+        help="Optional auxiliary prior stacks (GeoTIFF, one channel per band)",
+    )
+    parser.add_argument(
+        "--known-faults-tif",
+        help="Optional known-fault mask. Those pixels are dropped from training and from the headline score.",
+    )
+    parser.add_argument(
+        "--ridge-nms",
+        action="store_true",
+        help="Also score oriented ridge NMS inside the frozen threshold mask",
+    )
+    parser.add_argument("--neg-ratio", type=float, default=3.0, help="Negatives per positive pixel")
+    parser.add_argument(
+        "--hard-neg-fraction",
+        type=float,
+        default=0.5,
+        help="Fraction of negatives drawn from high-logit false positives",
+    )
+    parser.add_argument("--n-estimators", type=int, default=200)
+    parser.add_argument("--learning-rate", type=float, default=0.05)
+    parser.add_argument("--max-depth", type=int, default=6)
+    parser.add_argument("--seed", type=int, default=20260922)
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "lightgbm", "hist_gradient_boosting"],
+        default="auto",
+        help="auto uses LightGBM when installed, else sklearn HistGradientBoosting",
+    )
+    parser.add_argument(
+        "--full-map-preds",
+        nargs="+",
+        help="Full-map base rasters (same count and order as the OOF models) for a submission GeoTIFF",
+    )
+    parser.add_argument(
+        "--out-tif",
+        help="GBM mode: float32 probability GeoTIFF (full-map preds if given, else stitched LOFO)",
     )
     parser.add_argument(
         "--full-map-probs",
@@ -168,8 +234,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--out-dir",
-        required=True,
-        help="Output directory for results",
+        help="Output directory for the distance-kernel meta-stacker",
     )
     parser.add_argument(
         "--out-json",
@@ -228,11 +293,27 @@ def main() -> int:
     )
     parser.add_argument(
         "--template",
-        help="Submission template GeoTIFF for validation",
+        help="Submission template GeoTIFF for validation and for the GBM probability grid",
     )
+    return parser
 
-    args = parser.parse_args()
 
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    gbm = bool(args.oof_npz or args.oof_tifs)
+    if gbm and args.oof_probs:
+        parser.error("pass either --oof-probs or --oof-npz/--oof-tifs, not both")
+    if gbm:
+        return run_gbm_cli(args, parser)
+    if not args.oof_probs:
+        parser.error("provide --oof-probs or --oof-npz/--oof-tifs")
+    if not args.out_dir:
+        parser.error("--out-dir is required with --oof-probs")
+    return run_distance_kernel(args)
+
+
+def run_distance_kernel(args: argparse.Namespace) -> int:
     # Load ground truth and fold map
     with rasterio.open(args.truth) as src:
         truth = src.read(1) > 0
@@ -425,6 +506,222 @@ def main() -> int:
 
     print("\nMeta-stacker training complete!")
     return 0
+
+
+def run_gbm_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """5-fold spatial LOFO LightGBM / HistGradientBoosting pixel meta-stacker."""
+    if args.neg_ratio < 0:
+        parser.error("--neg-ratio must be >= 0")
+    if not 0.0 <= args.hard_neg_fraction <= 1.0:
+        parser.error("--hard-neg-fraction must be in [0, 1]")
+    if args.n_estimators < 1:
+        parser.error("--n-estimators must be >= 1")
+    if not args.out_json and not args.out_dir:
+        parser.error("provide --out-json or --out-dir")
+
+    truth, truth_valid, profile = _read_mask(args.truth)
+    with rasterio.open(args.folds) as src:
+        fold_map = src.read(1).astype(np.int32)
+    if fold_map.shape != truth.shape:
+        parser.error("--folds shape does not match --truth")
+    valid = truth_valid
+    if args.template:
+        _template, template_valid, template_profile = _read_mask(args.template)
+        if template_valid.shape != truth.shape:
+            parser.error("--template shape does not match --truth")
+        valid = valid & template_valid
+        profile = template_profile
+
+    base = _load_gbm_base(args, fold_map, truth.shape, parser)
+    aux = _load_aux(args, truth.shape, parser)
+    known = None
+    if args.known_faults_tif:
+        known_raw, _known_valid, _known_profile = _read_mask(args.known_faults_tif)
+        if known_raw.shape != truth.shape:
+            parser.error("--known-faults-tif shape does not match --truth")
+        known = known_raw
+
+    full_base = None
+    if args.full_map_preds:
+        full_base = _load_plain_stack(args.full_map_preds, truth.shape, parser, "full-map")
+        if full_base.shape[0] != base.shape[0]:
+            parser.error("--full-map-preds count must match the number of OOF models")
+        if not args.out_tif:
+            parser.error("--out-tif is required with --full-map-preds")
+
+    config = GBMStackerConfig(
+        neg_ratio=args.neg_ratio,
+        hard_neg_fraction=args.hard_neg_fraction,
+        n_estimators=args.n_estimators,
+        learning_rate=args.learning_rate,
+        max_depth=args.max_depth,
+        seed=args.seed,
+        alpha=args.alpha,
+        beta=args.beta,
+        radius_pixels=args.radius_pixels,
+        backend=args.backend,
+        use_ridge_nms=bool(args.ridge_nms),
+    )
+    result = evaluate_spatial_lofo_gbm(
+        base,
+        truth,
+        fold_map,
+        aux=aux,
+        valid_mask=valid,
+        known_faults=known,
+        config=config,
+        full_base_probs=full_base,
+    )
+    out_json = Path(args.out_json) if args.out_json else Path(args.out_dir) / "gbm-lofo.json"
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "schema_version": 1,
+        "method": "spatial-lofo-lightgbm-histgradientboosting",
+        "backend": result.backend,
+        "leakage": (
+            "Each fold is fit only on the other folds. lofo_score_mean freezes the "
+            "distance-weighted Tversky threshold on those folds and scores it once on "
+            "the held-out fold. oracle_sweep_score_mean refits the threshold on the "
+            "held-out fold and is a fit score."
+        ),
+        "metric": {
+            "alpha": args.alpha,
+            "beta": args.beta,
+            "radius_pixels": args.radius_pixels,
+        },
+        "lofo_score_mean": result.lofo_score_mean,
+        "oracle_sweep_score_mean": result.oracle_sweep_score_mean,
+        "ridge_nms_score_mean": result.ridge_nms_score_mean,
+        "known_faults_applied": known is not None,
+        "per_fold": result.per_fold,
+        "feature_names": list(result.feature_names),
+        "feature_importances": result.feature_importances,
+        "hyperparameters": {
+            "neg_ratio": args.neg_ratio,
+            "hard_neg_fraction": args.hard_neg_fraction,
+            "n_estimators": args.n_estimators,
+            "learning_rate": args.learning_rate,
+            "max_depth": args.max_depth,
+            "seed": args.seed,
+            "backend": args.backend,
+            "ridge_nms": bool(args.ridge_nms),
+        },
+    }
+    prob_to_write = result.full_map_prob if result.full_map_prob is not None else result.stitched_prob
+    if args.out_tif:
+        out_tif = Path(args.out_tif)
+        save_probability_map(prob_to_write, out_tif, profile, valid)
+        summary["outputs"] = {"probability": {"path": str(out_tif), "sha256": sha256_file(out_tif)}}
+        print(f"wrote {out_tif}")
+    out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"backend={result.backend} lofo_score={result.lofo_score_mean:.4f} "
+        f"oracle_sweep={result.oracle_sweep_score_mean:.4f} json={out_json}"
+    )
+    return 0
+
+
+def _read_mask(path: str) -> tuple[np.ndarray, np.ndarray, dict]:
+    with rasterio.open(path) as src:
+        array = src.read(1)
+        valid = src.dataset_mask() > 0
+        nodata = src.nodata
+        profile = src.profile.copy()
+    values = np.asarray(array)
+    if nodata is not None and np.isfinite(nodata):
+        valid = valid & ~np.isclose(values.astype(np.float64), float(nodata))
+    mask = np.asarray(values) > 0
+    return mask, valid, profile
+
+
+def _load_gbm_base(args, fold_map, shape, parser) -> np.ndarray:
+    arrays: list[np.ndarray] = []
+    if args.oof_tifs:
+        for pattern in args.oof_tifs:
+            if "{k}" in pattern:
+                arrays.append(_stitch_pattern(pattern, fold_map, shape))
+            else:
+                band, _profile = _read_float(pattern, shape, parser)
+                arrays.append(band)
+    if args.oof_npz:
+        for path in args.oof_npz:
+            with np.load(path) as data:
+                if "probs" in data.files:
+                    probs = np.asarray(data["probs"], dtype=np.float32)
+                elif "prob" in data.files:
+                    probs = np.asarray(data["prob"], dtype=np.float32)
+                else:
+                    parser.error(f"{path} must contain 'probs' or 'prob'")
+            if probs.ndim == 2:
+                probs = probs[None, :, :]
+            if probs.ndim != 3 or probs.shape[1:] != shape:
+                parser.error(f"{path} shape {probs.shape} does not match the truth grid {shape}")
+            for index in range(probs.shape[0]):
+                arrays.append(probs[index])
+    if not arrays:
+        parser.error("no OOF probability maps were loaded")
+    return np.stack(arrays, axis=0).astype(np.float32)
+
+
+def _stitch_pattern(pattern: str, fold_map: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    fold_ids = sorted(int(value) for value in np.unique(fold_map) if int(value) >= 0)
+    stitched = np.full(shape, np.nan, dtype=np.float32)
+    for fold_id in fold_ids:
+        path = Path(pattern.replace("{k}", str(fold_id)))
+        if not path.is_file():
+            raise SystemExit(f"missing fold file: {path}")
+        with rasterio.open(path) as src:
+            band = src.read(1).astype(np.float32)
+        if band.shape != shape:
+            raise SystemExit(f"{path} shape {band.shape} != {shape}")
+        stitched = np.where(fold_map == fold_id, band, stitched)
+    return stitched
+
+
+def _read_float(path: str, shape: tuple[int, int], parser) -> tuple[np.ndarray, dict]:
+    with rasterio.open(path) as src:
+        band = src.read(1).astype(np.float32)
+        profile = src.profile.copy()
+        nodata = src.nodata
+    if band.shape != shape:
+        parser.error(f"{path} shape {band.shape} != {shape}")
+    if nodata is not None and np.isfinite(nodata):
+        band = np.where(np.isclose(band, float(nodata)), np.nan, band)
+    return band, profile
+
+
+def _load_plain_stack(paths: list[str], shape, parser, label: str) -> np.ndarray:
+    bands = []
+    for path in paths:
+        band, _profile = _read_float(path, shape, parser)
+        bands.append(band)
+    if not bands:
+        parser.error(f"no {label} rasters were loaded")
+    return np.stack(bands, axis=0).astype(np.float32)
+
+
+def _load_aux(args, shape, parser) -> np.ndarray | None:
+    channels: list[np.ndarray] = []
+    if args.aux_npy:
+        for path in args.aux_npy:
+            array = np.load(path)
+            array = np.asarray(array, dtype=np.float32)
+            if array.ndim == 2:
+                array = array[None, :, :]
+            if array.ndim != 3 or array.shape[1:] != shape:
+                parser.error(f"{path} shape {array.shape} does not match the truth grid {shape}")
+            for index in range(array.shape[0]):
+                channels.append(array[index])
+    if args.aux_tif:
+        for path in args.aux_tif:
+            with rasterio.open(path) as src:
+                if (src.height, src.width) != shape:
+                    parser.error(f"{path} shape {(src.height, src.width)} != {shape}")
+                for band in range(1, src.count + 1):
+                    channels.append(src.read(band).astype(np.float32))
+    if not channels:
+        return None
+    return np.stack(channels, axis=0)
 
 
 if __name__ == "__main__":
