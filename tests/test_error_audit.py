@@ -10,14 +10,13 @@ Tests cover:
 """
 
 import numpy as np
-import pytest
 
 from gems.error_audit import (
-    compute_distance_strata,
     audit_binary_predictions,
     audit_oof_by_fold,
+    compute_distance_strata,
+    format_audit_markdown,
     sweep_omission_commission,
-    format_audit_markdown
 )
 
 
@@ -26,7 +25,7 @@ def test_compute_distance_strata_simple():
     gt_mask = np.zeros((10, 10), dtype=bool)
     gt_mask[4:6, 5] = True  # 2 vertical fault pixels at column 5
 
-    distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4)
+    _distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4)
 
     # Core: exactly the fault pixels
     assert np.sum(strata['core']) == 2
@@ -53,10 +52,10 @@ def test_compute_distance_strata_valid_mask():
     valid_mask = np.ones((10, 10), dtype=bool)
     valid_mask[0:3, :] = False  # Top 3 rows invalid
 
-    distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4, valid_mask=valid_mask)
+    _distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4, valid_mask=valid_mask)
 
     # Invalid pixels should not appear in any stratum
-    for name, mask in strata.items():
+    for mask in strata.values():
         assert not np.any(mask[0:3, :])
 
     # Core should still have the fault pixel
@@ -446,7 +445,7 @@ def test_compute_distance_strata_all_fault():
     """Test distance strata when entire raster is fault (edge case)."""
     gt_mask = np.ones((10, 10), dtype=bool)  # All fault
 
-    distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4)
+    _distance, strata = compute_distance_strata(gt_mask, inner_radius=2, outer_radius=4)
 
     # All pixels should be core (d=0)
     assert np.sum(strata['core']) == 100

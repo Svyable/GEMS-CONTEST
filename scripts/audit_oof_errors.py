@@ -30,7 +30,7 @@ from gems.error_audit import (
     audit_binary_predictions,
     audit_oof_by_fold,
     format_audit_markdown,
-    sweep_omission_commission
+    sweep_omission_commission,
 )
 
 

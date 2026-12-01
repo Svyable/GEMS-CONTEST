@@ -10,17 +10,18 @@ Inspired by Eric Bullock's CODED continuous degradation detection and
 BU/Olofsson stratified accuracy assessment methodology.
 """
 
+from typing import Any
+
 import numpy as np
 from scipy import ndimage
-from typing import Dict, List, Tuple, Optional, Any
 
 
 def compute_distance_strata(
     gt_mask: np.ndarray,
     inner_radius: int = 16,
     outer_radius: int = 32,
-    valid_mask: Optional[np.ndarray] = None
-) -> Tuple[np.ndarray, Dict[str, np.ndarray]]:
+    valid_mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """
     Compute Euclidean distance transform from ground-truth fault mask and
     classify valid pixels into 4 strata: Core, Inner Buffer, Outer Buffer, Far Background.
@@ -40,7 +41,7 @@ def compute_distance_strata(
     -------
     distance : np.ndarray, shape (H, W), dtype float
         Euclidean distance from nearest ground-truth fault pixel.
-    strata : Dict[str, np.ndarray]
+    strata : dict[str, np.ndarray]
         Dictionary mapping stratum name to boolean mask:
         - 'core': d == 0 (exact fault pixels)
         - 'inner_buffer': 0 < d <= inner_radius
@@ -70,10 +71,10 @@ def compute_distance_strata(
 def audit_binary_predictions(
     pred_mask: np.ndarray,
     gt_mask: np.ndarray,
-    valid_mask: Optional[np.ndarray] = None,
+    valid_mask: np.ndarray | None = None,
     inner_radius: int = 16,
-    outer_radius: int = 32
-) -> Dict[str, Any]:
+    outer_radius: int = 32,
+) -> dict[str, Any]:
     """
     Audit binary predictions against ground truth with buffer-stratum analysis.
 
@@ -92,7 +93,7 @@ def audit_binary_predictions(
 
     Returns
     -------
-    report : Dict[str, Any]
+    report : dict[str, Any]
         Audit report with keys:
         - gt_pixels: int, number of ground-truth fault pixels
         - pred_pixels: int, number of predicted fault pixels
@@ -168,10 +169,10 @@ def audit_oof_by_fold(
     gt_mask: np.ndarray,
     fold_map: np.ndarray,
     threshold: float = 0.5,
-    valid_mask: Optional[np.ndarray] = None,
+    valid_mask: np.ndarray | None = None,
     inner_radius: int = 16,
-    outer_radius: int = 32
-) -> Dict[str, Any]:
+    outer_radius: int = 32,
+) -> dict[str, Any]:
     """
     Audit OOF predictions fold-by-fold with buffer-stratum analysis.
 
@@ -194,9 +195,9 @@ def audit_oof_by_fold(
 
     Returns
     -------
-    report : Dict[str, Any]
+    report : dict[str, Any]
         Fold-by-fold audit with keys:
-        - folds: List[Dict], per-fold audit reports (from audit_binary_predictions)
+        - folds: list[dict], per-fold audit reports (from audit_binary_predictions)
         - aggregate: Dict, pooled audit across all folds
         - area_ratio_mean: float, mean area_ratio across folds
         - area_ratio_std: float, std of area_ratio across folds
@@ -252,10 +253,10 @@ def sweep_omission_commission(
     prob_map: np.ndarray,
     gt_mask: np.ndarray,
     thresholds: np.ndarray,
-    valid_mask: Optional[np.ndarray] = None,
+    valid_mask: np.ndarray | None = None,
     inner_radius: int = 16,
-    outer_radius: int = 32
-) -> Dict[str, np.ndarray]:
+    outer_radius: int = 32,
+) -> dict[str, np.ndarray]:
     """
     Sweep binary thresholds and compute omission/commission curves.
 
@@ -281,7 +282,7 @@ def sweep_omission_commission(
 
     Returns
     -------
-    curves : Dict[str, np.ndarray]
+    curves : dict[str, np.ndarray]
         Curves with keys:
         - thresholds: np.ndarray, shape (N,)
         - omission_rate: np.ndarray, shape (N,), 1 - Producer's accuracy
@@ -343,13 +344,13 @@ def sweep_omission_commission(
     }
 
 
-def format_audit_markdown(report: Dict[str, Any]) -> str:
+def format_audit_markdown(report: dict[str, Any]) -> str:
     """
     Format audit report as concise human-readable Markdown summary.
 
     Parameters
     ----------
-    report : Dict[str, Any]
+    report : dict[str, Any]
         Audit report from audit_binary_predictions or audit_oof_by_fold.
 
     Returns
