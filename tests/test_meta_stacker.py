@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -432,6 +435,225 @@ def test_cli_end_to_end_synthetic():
             assert src.crs == crs, "CRS should match input"
             finite_data = stacker_data[np.isfinite(stacker_data)]
             assert np.all((finite_data >= 0) & (finite_data <= 1)), "Stacker values should be in [0, 1]"
+
+
+def test_neighborhood_context_of_a_logit_line():
+    """3x3/5x5 mean and directional contrast respond to a straight logit ridge."""
+    from gems.meta_stacker import _directional_contrast, build_pixel_features
+
+    logit_line = np.full((24, 32), 0.2, dtype=np.float32)
+    logit_line[12, :] = 0.95
+    features, names = build_pixel_features(logit_line, window_sizes=(3, 5))
+    assert features.dtype == np.float32
+    assert np.all(np.isfinite(features))
+    assert "m0_logit_w3_mean" in names
+    assert "m0_logit_w5_dircon" in names
+    mean = features[:, :, names.index("m0_logit_w5_mean")]
+    contrast = features[:, :, names.index("m0_logit_w5_dircon")]
+    assert mean[12, 16] > mean[2, 2]
+    direct = _directional_contrast(np.zeros((24, 32), dtype=np.float32), 5)
+    line = np.zeros((24, 32), dtype=np.float32)
+    line[12, :] = 2.0
+    direct_line = _directional_contrast(line, 5)
+    assert direct_line[12, 16] > direct[12, 16]
+    assert contrast[12, 16] > contrast[2, 2]
+
+
+def test_hard_negative_sampling_keeps_high_logit_false_positives():
+    from gems.meta_stacker import sample_pixel_indices
+
+    truth = np.zeros((20, 20), dtype=bool)
+    truth[10, :] = True
+    eligible = np.ones((20, 20), dtype=bool)
+    hardness = np.full((20, 20), -2.0)
+    hardness[0, :5] = 5.0
+    indices, labels = sample_pixel_indices(
+        truth,
+        eligible,
+        hardness,
+        neg_ratio=0.25,
+        hard_fraction=1.0,
+        hard_quantile=0.99,
+        hard_radius=0,
+        rng=np.random.RandomState(0),
+    )
+    assert int((labels == 1).sum()) == 20
+    negative = indices[labels == 0]
+    rows, _cols = np.unravel_index(negative, truth.shape)
+    assert negative.size == 5
+    assert np.all(rows == 0)
+
+
+def _five_fold_fixture():
+    height, width = 28, 40
+    folds = np.zeros((height, width), dtype=np.int16)
+    for fold_id, start in enumerate(range(0, width, 8)):
+        folds[:, start : start + 8] = fold_id
+    truth = np.zeros((height, width), dtype=bool)
+    truth[14, 2:-2] = True
+    base = np.full((1, height, width), 0.15, dtype=np.float32)
+    base[0, 14, :] = 0.9
+    base[0, 13, :] = 0.55
+    aux = np.zeros((1, height, width), dtype=np.float32)
+    aux[0, 14, :] = 1.0
+    return base, truth, folds, aux
+
+
+def test_spatial_lofo_does_not_leak_held_out_labels():
+    from gems.meta_stacker import GBMStackerConfig, evaluate_spatial_lofo_gbm
+
+    base, truth, folds, aux = _five_fold_fixture()
+    config = GBMStackerConfig(
+        neg_ratio=2.0,
+        hard_neg_fraction=0.5,
+        n_estimators=12,
+        max_depth=3,
+        num_leaves=8,
+        learning_rate=0.1,
+        seed=7,
+    )
+    first = evaluate_spatial_lofo_gbm(base, truth, folds, aux=aux, config=config)
+    flipped = truth.copy()
+    flipped[folds == 2] = ~flipped[folds == 2]
+    second = evaluate_spatial_lofo_gbm(base, flipped, folds, aux=aux, config=config)
+    held = folds == 2
+    assert np.allclose(first.stitched_prob[held], second.stitched_prob[held], atol=1e-6)
+    assert first.backend in {"lightgbm", "hist_gradient_boosting"}
+    assert 0.0 <= first.lofo_score_mean <= 1.0
+    assert 0.0 <= first.oracle_sweep_score_mean <= 1.0
+    assert set(first.feature_importances) == set(first.feature_names)
+    assert pytest.approx(sum(first.feature_importances.values()), abs=1e-5) == 1.0
+    assert np.all(np.isfinite(first.stitched_prob[held]))
+    assert np.all((first.stitched_prob[held] >= 0.0) & (first.stitched_prob[held] <= 1.0))
+
+
+def test_spatial_lofo_known_fault_mask_and_ridge_nms():
+    from gems.meta_stacker import GBMStackerConfig, evaluate_spatial_lofo_gbm
+
+    base, truth, folds, aux = _five_fold_fixture()
+    known = np.zeros(truth.shape, dtype=bool)
+    known[:, :8] = True
+    config = GBMStackerConfig(
+        neg_ratio=2.0,
+        n_estimators=8,
+        max_depth=3,
+        num_leaves=8,
+        use_ridge_nms=True,
+        seed=3,
+    )
+    result = evaluate_spatial_lofo_gbm(
+        base, truth, folds, aux=aux, known_faults=known, config=config
+    )
+    fold0 = next(row for row in result.per_fold if row["fold"] == 0)
+    assert fold0["n_eval_pixels"] == int(((folds == 0) & ~known).sum())
+    assert fold0["score_unmasked"] is not None
+    assert result.ridge_nms_score_mean is not None
+    assert 0.0 <= result.ridge_nms_score_mean <= 1.0
+
+
+def test_full_map_prediction_uses_the_oof_fit_layout():
+    from gems.meta_stacker import GBMStackerConfig, evaluate_spatial_lofo_gbm
+
+    base, truth, folds, aux = _five_fold_fixture()
+    full = np.clip(base + 0.05, 0.0, 1.0)
+    config = GBMStackerConfig(neg_ratio=2.0, n_estimators=8, max_depth=3, num_leaves=8, seed=1)
+    result = evaluate_spatial_lofo_gbm(
+        base,
+        truth,
+        folds,
+        aux=aux,
+        config=config,
+        full_base_probs=full,
+        full_aux=aux,
+    )
+    assert result.full_map_prob is not None
+    assert result.full_map_prob.shape == truth.shape
+    finite = result.full_map_prob[np.isfinite(result.full_map_prob)]
+    assert finite.size == truth.size
+    assert np.all((finite >= 0.0) & (finite <= 1.0))
+    assert "aux0" in result.feature_importances
+
+
+def test_gbm_cli_writes_geotiff_and_importances(tmp_path: Path):
+    height, width = 28, 40
+    transform = Affine.translation(500000, 4400000) @ Affine.scale(100, -100)
+    crs = "EPSG:32611"
+    truth = np.zeros((height, width), dtype=np.uint8)
+    truth[14, :] = 1
+    folds = np.zeros((height, width), dtype=np.int16)
+    for fold_id, start in enumerate(range(0, width, 8)):
+        folds[:, start : start + 8] = fold_id
+    profile = {
+        "driver": "GTiff",
+        "height": height,
+        "width": width,
+        "count": 1,
+        "crs": crs,
+        "transform": transform,
+    }
+    truth_path = tmp_path / "truth.tif"
+    fold_path = tmp_path / "folds.tif"
+    oof_path = tmp_path / "oof.tif"
+    full_path = tmp_path / "full.tif"
+    aux_path = tmp_path / "aux.npy"
+    with rasterio.open(truth_path, "w", dtype="uint8", **profile) as dst:
+        dst.write(truth, 1)
+    with rasterio.open(fold_path, "w", dtype="int16", **profile) as dst:
+        dst.write(folds, 1)
+    prob = np.full((height, width), 0.2, dtype=np.float32)
+    prob[14, :] = 0.85
+    for path in (oof_path, full_path):
+        with rasterio.open(path, "w", dtype="float32", nodata=np.nan, **profile) as dst:
+            dst.write(prob, 1)
+    np.save(aux_path, (truth.astype(np.float32)))
+    out_tif = tmp_path / "pred.tif"
+    out_json = tmp_path / "metrics.json"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "train_meta_stacker.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--oof-tifs",
+            str(oof_path),
+            "--full-map-preds",
+            str(full_path),
+            "--aux-npy",
+            str(aux_path),
+            "--folds",
+            str(fold_path),
+            "--truth",
+            str(truth_path),
+            "--template",
+            str(truth_path),
+            "--out-tif",
+            str(out_tif),
+            "--out-json",
+            str(out_json),
+            "--n-estimators",
+            "8",
+            "--max-depth",
+            "3",
+            "--neg-ratio",
+            "2",
+            "--ridge-nms",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(out_json.read_text(encoding="utf-8"))
+    assert report["backend"] in {"lightgbm", "hist_gradient_boosting"}
+    assert report["feature_importances"]
+    assert "aux0" in report["feature_importances"]
+    assert report["metric"] == {"alpha": 0.2, "beta": 0.8, "radius_pixels": 3.0}
+    with rasterio.open(out_tif) as src:
+        written = src.read(1)
+        assert src.dtypes[0] == "float32"
+        assert src.crs == crs
+        finite = written[np.isfinite(written)]
+        assert finite.size == written.size
+        assert np.all((finite >= 0.0) & (finite <= 1.0))
 
 
 if __name__ == "__main__":

@@ -82,6 +82,33 @@ Pass the full public existing-fault raster as `--known-faults-tif`. Do not rebui
 
 Offline GeoJSON `LineString` and `MultiLineString` files take the same rasterizer (`--local-geojson`) so a run does not depend on the tile server.
 
+### USGS ComCat Earthquake Catalog (ANSS Comprehensive Catalog)
+
+| Field | Record |
+|---|---|
+| Product | USGS ANSS Comprehensive Earthquake Catalog (ComCat) |
+| Publisher | U.S. Geological Survey, Earthquake Hazards Program |
+| Source URL | https://earthquake.usgs.gov/earthquakes/search/ |
+| API | https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson |
+| DOI | https://doi.org/10.5066/F7MS3QZH |
+| License | Public domain. USGS-authored or produced earthquake catalogs are U.S. Government work, 17 USC §105. Policy: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits |
+| Attribution | U.S. Geological Survey, Earthquake Hazards Program, Advanced National Seismic System (ANSS) Comprehensive Earthquake Catalog (ComCat) |
+| Redistribution | The catalog may be copied with the usual USGS credit. Do not commit query caches or derived rasters to this repo. |
+| GEMS use | Allowed as an external **feature** prior: epicenter density and seismic-moment release on the EPSG:32611 100 m grid. Active corridors (Walker Lane, Central Nevada Seismic Belt) are a spatial prior for the distance-weighted metric. Not a label source and not the submission. |
+| Code | `src/gems/seismicity_comcat.py`, `scripts/fetch_comcat_seismicity.py` |
+| Cache | `data/external/comcat/` (gitignored) or an explicit `--cache` path outside the repo |
+
+The query window is the template GeoTIFF's WGS84 bbox, default start `1970-01-01`, default minimum magnitude `1.0`, `eventtype=earthquake`. The FDSN service returns at most 20,000 events per request. The fetcher asks `format=count` first and splits on decade, then year, then month boundaries until each piece is under that cap, with retry and exponential backoff. `--local-geojson` rasterizes a Point FeatureCollection with no network so unit tests and offline runs do not call the service.
+
+Moment on each pixel is the Hanks–Kanamori sum `10**(1.5*M + 9.1)` (N·m). The four float32 channels are:
+
+| Band | Name | Meaning |
+|---|---|---|
+| 1 | `comcat_kde_fine` | Gaussian smooth (σ = 5 px = 500 m) of `log1p(count)` |
+| 2 | `comcat_kde_broad` | The same counts at σ = 20 px = 2 km |
+| 3 | `comcat_energy_log` | Gaussian-smoothed `log10` of the summed seismic moment |
+| 4 | `comcat_coherence` | Structure-tensor coherence of `comcat_kde_fine` (aligned epicenter lineaments) |
+
 ## Not included
 
 **No Nevada Bureau of Mines and Geology (NBMG) dataset is fetched or used without an explicit license clearance.**

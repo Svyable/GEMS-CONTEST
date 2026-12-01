@@ -21,7 +21,7 @@ ml = [
 ]
 cpu = ["torch>=2.6", "torchvision>=0.21"]
 cu126 = ["torch>=2.6", "torchvision>=0.21"]
-dev = ["pytest>=8.0", "ruff>=0.9"]
+dev = ["pytest>=8.0", "ruff>=0.9", "scikit-learn>=1.5"]
 
 [tool.uv]
 package = true
