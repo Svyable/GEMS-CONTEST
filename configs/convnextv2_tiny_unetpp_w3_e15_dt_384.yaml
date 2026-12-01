@@ -1,0 +1,41 @@
+# Wave 3/4: ConvNeXt V2 Tiny, 384px context, distance-tversky loss.
+# tu-convnextv2_tiny is transformer-style in SMP (stem stride 4, dummy
+# half-resolution stage of 0 channels). UnetPlusPlus builds a 0-channel
+# convolution on that stage and crashes. `family: unet` forward-passes,
+# including at 384x384. MPS-safe batch_size 2: 384px is 9x the pixels of
+# the 128px Wave 3 configs. train_step 96 keeps the same 1/4 stride fraction.
+seed_sequence: [20260922]
+data:
+  normalization: per_channel_minmax_over_training_region
+  negative_ratio: 1.0
+patches:
+  patch_size: 384
+  train_step: 96
+model:
+  family: unet
+  library: segmentation_models_pytorch
+  encoder: tu-convnextv2_tiny
+  encoder_weights: imagenet
+  classes: 1
+training:
+  epochs: 15
+  batch_size: 2
+  optimizer: adamw
+  learning_rate: 0.0001
+  loss: distance_tversky
+  alpha: 0.2
+  beta: 0.8
+  loss_distance_weight: 0.5
+  loss_radius_pixels: 3.0
+  loss_halo_pixels: 0
+  loss_background_soften_factor: 0.5
+  loss_ambiguity_radius_pixels: 3.0
+  loss_skeleton_weight: 0.25
+  loss_skeleton_iterations: 5
+augmentation:
+  random_resized_crop:
+    scale: [0.8, 1.0]
+    ratio: [0.75, 1.33]
+  horizontal_flip_probability: 0.5
+  vertical_flip_probability: 0.5
+  random_rotation_degrees: 30
