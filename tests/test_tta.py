@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")
 from torch import nn
 
 from gems.tta import apply_dihedral, invert_dihedral, predict_with_tta
