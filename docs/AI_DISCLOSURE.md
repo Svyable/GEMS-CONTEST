@@ -1594,7 +1594,34 @@ test, a negative control (overlap 64 vs patch 64 fails the pin), and a
 full-suite run: 791 passed, 18 skipped. No competition data was read; no
 model trained on this VM; no submission made.
 
-Step 59 (2026-12-01, VM): `scripts/final_sprint.sh`,
+Step 59 (2026-12-01, VM): `scripts/final_day.py` and
+`tests/test_final_day.py` were AI-generated with human direction:
+the final-day runbook composes the step-56 decision sheet, the
+step-57 rehearsed train+validate commands, and a precondition audit
+(config/data/template paths, output dirs, validate-targets-train
+consistency) into one checked Dec 3 sequence, with `--dry-run` and
+a refusal-guarded `--run` mode that hashes the output raster. The
+DrivenData upload remains manual and was not performed. Verified by
+6 new tests and a full-suite run: 797 passed, 18 skipped. No
+competition data was read; no model trained on this VM; no
+submission made.
+
+Step 60 (2026-12-01, VM): `scripts/verdict_watch.py`,
+`tests/test_verdict_watch.py`, and the baseline snapshot
+`results/verdict-snapshot.json` were AI-generated with human
+direction: the watcher snapshots the committed verdict state
+(per-gate status/verdict/config + file SHA256, per-compare status +
+log SHA256, resolved submission config per family under the step-56
+promotion rule, orphan verdicts) and diffs it against the committed
+baseline, naming new decisions with their consequence and any
+resolved-config change; exit 0 = no changes, 2 = changes, 1 = error.
+It reads only committed evidence and submits nothing. Verified by 10
+new tests (including a pin that the watcher's resolved configs match
+the real decision sheet) and a full-suite run: 807 passed, 18
+skipped. No competition data was read; no model trained on this VM;
+no submission made.
+
+Step 61 (2026-12-01, VM): `scripts/final_sprint.sh`,
 `scripts/finalize_threshold.py`, `scripts/final_sprint_summary.py`,
 `docs/FINAL_SUBMISSION_RUNBOOK.md` and their tests
 (`tests/test_finalize_threshold.py`, `tests/test_final_sprint.py`) were

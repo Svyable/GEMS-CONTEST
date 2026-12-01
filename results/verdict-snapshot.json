@@ -1,0 +1,94 @@
+{
+  "compares": {
+    "compare_schedule": {
+      "family": "ref-b16",
+      "log_sha256": null,
+      "status": "PENDING"
+    },
+    "compare_seed": {
+      "family": "ref-b16",
+      "log_sha256": null,
+      "status": "PENDING"
+    }
+  },
+  "fingerprint": "db7335bdbb436a8d60b9e7669fe662ddbd282cb46c1ca3206f7df900970589e4",
+  "gates": {
+    "CAND-CURVED_CONTINUATION-B16": {
+      "config": "configs/candidates/cand_curved_continuation.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-LOSS_BACKGROUND_SOFTEN-B16": {
+      "config": "configs/candidates/cand_loss_background_soften.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-LOSS_DISTANCE_TVERSKY-B16": {
+      "config": "configs/candidates/cand_loss_distance_tversky.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-MUMFORD_SHAH_LOG-B16": {
+      "config": "configs/candidates/cand_mumford_shah_log.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-RIDGE_VALLEY_RESPONSE-B32": {
+      "config": "configs/candidates/cand_ridge_valley_response.yaml",
+      "family": "ref-b32",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-SKELETON_RECALL-B16": {
+      "config": "configs/candidates/cand_loss_skeleton_recall.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-STEERABLE_FILTER-B16": {
+      "config": "configs/candidates/cand_steerable_filter.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-STRUCTURE_TENSOR_COHERENCE-B32": {
+      "config": "configs/candidates/cand_structure_tensor_coherence.yaml",
+      "family": "ref-b32",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "CAND-WAVELET_ENTROPY-B16": {
+      "config": "configs/candidates/cand_wavelet_entropy.yaml",
+      "family": "ref-b16",
+      "status": "PENDING",
+      "verdict": null,
+      "verdict_sha256": null
+    },
+    "ENDPOINT-EXT-02": {
+      "config": "configs/resnet18_with_endpoint_extension.yaml",
+      "family": "ref-full",
+      "status": "DECIDED",
+      "verdict": "REJECT",
+      "verdict_sha256": "60db8d6845c6e3c82ab44143e2ab8506ca68620b2f11e807785ac86e6facd7b1"
+    }
+  },
+  "orphans": [],
+  "resolved": {
+    "ref-b16": "configs/reference_unet.yaml",
+    "ref-b32": "configs/reference_unet.yaml",
+    "ref-full": "configs/reference_unet.yaml"
+  },
+  "schema": 1
+}
