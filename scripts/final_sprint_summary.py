@@ -87,14 +87,22 @@ def main() -> int:
         raise SystemExit(f"NOT COMPARABLE: {exc}") from exc
     inc, cand = out["incumbent"], out["candidate"]
     print("=== FINAL SPRINT SUMMARY (spatial CV, buffer 16) ===")
-    print(f"incumbent pooled {inc['pooled']:.4f}  raw {inc['raw_mean']:.4f}  "
-          f"LOFO {inc['lofo_calibrated_mean']:.4f}")
-    print(f"candidate pooled {cand['pooled']:.4f}  raw {cand['raw_mean']:.4f}  "
-          f"LOFO {cand['lofo_calibrated_mean']:.4f}")
-    print(f"MODEL: {out['model_verdict']} (pooled delta {out['pooled_delta']:+.4f}, "
-          f"margin {out['margin']:.4f})")
-    print(f"THRESHOLD: LOFO minus raw {out['threshold_delta']:+.4f}, helped "
-          f"{out['threshold_helped_folds']} folds")
+    print(
+        f"incumbent pooled {inc['pooled']:.4f}  raw {inc['raw_mean']:.4f}  "
+        f"LOFO {inc['lofo_calibrated_mean']:.4f}"
+    )
+    print(
+        f"candidate pooled {cand['pooled']:.4f}  raw {cand['raw_mean']:.4f}  "
+        f"LOFO {cand['lofo_calibrated_mean']:.4f}"
+    )
+    print(
+        f"MODEL: {out['model_verdict']} (pooled delta {out['pooled_delta']:+.4f}, "
+        f"margin {out['margin']:.4f})"
+    )
+    print(
+        f"THRESHOLD: LOFO minus raw {out['threshold_delta']:+.4f}, helped "
+        f"{out['threshold_helped_folds']} folds"
+    )
     if args.output_json:
         Path(args.output_json).write_text(json.dumps(out, indent=2) + "\n")
     return 0

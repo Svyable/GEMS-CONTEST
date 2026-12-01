@@ -24,7 +24,7 @@ REF_LOFO = json.loads(summ.REF_LOFO.read_text())
 
 
 def _pin(name: str) -> str:
-    m = re.search(rf"^{name}=(\S+)$", SPRINT, flags=re.M)
+    m = re.search(rf"^{name}=(\S+)$", SPRINT, flags=re.MULTILINE)
     assert m, f"{name} not pinned in final_sprint.sh"
     return m.group(1)
 
@@ -40,14 +40,14 @@ def test_sprint_pins_match_committed_incumbent_protocol() -> None:
 
 
 def test_sprint_default_config_and_scripts_exist() -> None:
-    cfg = re.search(r"^CFG=\$\{1:-(\S+)\}$", SPRINT, flags=re.M).group(1)
+    cfg = re.search(r"^CFG=\$\{1:-(\S+)\}$", SPRINT, flags=re.MULTILINE).group(1)
     assert (REPO / cfg).exists()
     for script in re.findall(r"scripts/[\w/]+\.(?:py|sh)", SPRINT):
         assert (REPO / script).exists(), script
 
 
 def test_sprint_script_parses() -> None:
-    result = subprocess.run(["bash", "-n", str(REPO / "scripts" / "final_sprint.sh")])
+    result = subprocess.run(["bash", "-n", str(REPO / "scripts" / "final_sprint.sh")], check=False)
     assert result.returncode == 0
 
 
@@ -89,9 +89,17 @@ def test_protocol_mismatch_is_hard_error(tmp_path: Path) -> None:
     (tmp_path / "s.json").write_text(json.dumps(score))
     (tmp_path / "l.json").write_text(json.dumps(lofo))
     result = subprocess.run(
-        [sys.executable, str(SUMMARY), "--candidate-score", str(tmp_path / "s.json"),
-         "--candidate-lofo", str(tmp_path / "l.json")],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            str(SUMMARY),
+            "--candidate-score",
+            str(tmp_path / "s.json"),
+            "--candidate-lofo",
+            str(tmp_path / "l.json"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode != 0
     assert "NOT COMPARABLE" in result.stderr
@@ -102,9 +110,19 @@ def test_cli_prints_verdict(tmp_path: Path) -> None:
     (tmp_path / "s.json").write_text(json.dumps(score))
     (tmp_path / "l.json").write_text(json.dumps(lofo))
     result = subprocess.run(
-        [sys.executable, str(SUMMARY), "--candidate-score", str(tmp_path / "s.json"),
-         "--candidate-lofo", str(tmp_path / "l.json"), "--output-json", str(tmp_path / "o.json")],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            str(SUMMARY),
+            "--candidate-score",
+            str(tmp_path / "s.json"),
+            "--candidate-lofo",
+            str(tmp_path / "l.json"),
+            "--output-json",
+            str(tmp_path / "o.json"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert "MODEL: CLEAR WIN" in result.stdout

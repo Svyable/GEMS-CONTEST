@@ -41,8 +41,13 @@ def _prediction(gt: np.ndarray, seed: int) -> np.ndarray:
 
 def _write(path: Path, array: np.ndarray, dtype: str = "float32", nodata=np.nan) -> None:
     profile = {
-        "driver": "GTiff", "height": H, "width": W, "count": 1, "dtype": dtype,
-        "crs": "EPSG:32611", "transform": from_origin(243350.0, 4508550.0, 100.0, 100.0),
+        "driver": "GTiff",
+        "height": H,
+        "width": W,
+        "count": 1,
+        "dtype": dtype,
+        "crs": "EPSG:32611",
+        "transform": from_origin(243350.0, 4508550.0, 100.0, 100.0),
         "nodata": nodata,
     }
     with rasterio.open(path, "w", **profile) as dst:
@@ -111,11 +116,25 @@ def test_cli_end_to_end(tmp_path: Path) -> None:
     _write(tmp_path / "full.tif", full)
 
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--run-dir", str(run),
-         "--fold-map", str(tmp_path / "folds.tif"), "--truth", str(tmp_path / "truth.tif"),
-         "--full-map", str(tmp_path / "full.tif"), "--output", str(tmp_path / "out.tif"),
-         "--output-json", str(tmp_path / "out.json")],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--run-dir",
+            str(run),
+            "--fold-map",
+            str(tmp_path / "folds.tif"),
+            "--truth",
+            str(tmp_path / "truth.tif"),
+            "--full-map",
+            str(tmp_path / "full.tif"),
+            "--output",
+            str(tmp_path / "out.tif"),
+            "--output-json",
+            str(tmp_path / "out.json"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     summary = json.loads((tmp_path / "out.json").read_text())
@@ -139,11 +158,25 @@ def test_cli_missing_fold_is_hard_error(tmp_path: Path) -> None:
     (tmp_path / "run").mkdir()
     _write(tmp_path / "run" / "fold-0.tif", _prediction(gt, 1))
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--run-dir", str(tmp_path / "run"),
-         "--fold-map", str(tmp_path / "folds.tif"), "--truth", str(tmp_path / "truth.tif"),
-         "--full-map", str(tmp_path / "run" / "fold-0.tif"),
-         "--output", str(tmp_path / "o.tif"), "--output-json", str(tmp_path / "o.json")],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--run-dir",
+            str(tmp_path / "run"),
+            "--fold-map",
+            str(tmp_path / "folds.tif"),
+            "--truth",
+            str(tmp_path / "truth.tif"),
+            "--full-map",
+            str(tmp_path / "run" / "fold-0.tif"),
+            "--output",
+            str(tmp_path / "o.tif"),
+            "--output-json",
+            str(tmp_path / "o.json"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode != 0
     assert "missing fold prediction" in result.stderr

@@ -33,8 +33,8 @@ import rasterio
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from gems.calibration import ThresholdCurve, binary_threshold, exact_threshold_curve  # noqa: E402
-from gems.data import sha256_file  # noqa: E402
+from gems.calibration import ThresholdCurve, binary_threshold, exact_threshold_curve
+from gems.data import sha256_file
 
 GRID = np.round(np.arange(0.0, 1.0005, 0.001), 6)
 
@@ -138,8 +138,14 @@ def main() -> int:
     }
     Path(args.output_json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output_json).write_text(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps({k: summary[k] for k in ("threshold", "fit_mean_all_folds",
-                                              "positive_fraction_in_valid")}))
+    print(
+        json.dumps(
+            {
+                k: summary[k]
+                for k in ("threshold", "fit_mean_all_folds", "positive_fraction_in_valid")
+            }
+        )
+    )
     return 0
 
 
