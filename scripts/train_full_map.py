@@ -25,7 +25,6 @@ from gems.samples import training_origins
 from gems.submission import validate_submission
 from gems.tiling import blend_predictions, extract_patch, generate_windows
 from gems.training_split import candidate_training_split, masked_training_arrays
-from gems.tta import predict_with_tta
 
 
 def masked_binary_loss(criterion, logits, targets, supervision):
@@ -394,6 +393,8 @@ def main() -> int:
     model.eval()
 
     def infer_windows(feature_stack, selected_windows):
+        from gems.tta import predict_with_tta
+        
         predictions: list[np.ndarray] = []
         batch: list[np.ndarray] = []
         for window in selected_windows:
