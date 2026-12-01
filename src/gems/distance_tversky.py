@@ -238,7 +238,7 @@ def build_distance_tversky_loss(
                     radius_int + dy : radius_int + dy + h,
                     radius_int + dx : radius_int + dx + w,
                 ]
-                torch.maximum(best, shifted * weight, out=best)
+                best = torch.maximum(best, shifted * weight)
             t = (best * core * truth).sum(dim=(1, 2))
             fn = (core * truth).sum(dim=(1, 2)) - t
             # FP field: truth kernel built from training-side truth only.
