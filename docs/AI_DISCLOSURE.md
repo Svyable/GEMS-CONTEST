@@ -1641,3 +1641,19 @@ Cursor Grok 4.7, running as a cloud coding agent, wrote:
 - the spatial LOFO LightGBM / HistGradientBoosting path in `src/gems/meta_stacker.py` and `scripts/train_meta_stacker.py`.
 
 The agent also added the unit tests for those three paths and the short verification note in `docs/MATH_RESEARCH.md`. No competition rasters were read, no ComCat or potential-field tiles were committed, no model was trained on official labels, and no submission was uploaded. Synthetic tests only.
+
+Step 62 (2026-12-03, VM): the "Dec 3 status" section, decision table,
+checkout fix, and extended score-commit commands in
+`docs/FINAL_SUBMISSION_RUNBOOK.md`, plus the step-62 entry in
+`docs/EXPERIMENT_LOG.md`, were AI-generated with human direction:
+cutoff-day reconciliation of the Dec 1 Mac-measured ladder recorded in
+`docs/data/progress.json` against the committed record (no Wave 1/2 score
+JSONs under `results/runs/` yet), with the validated 2-model blend named
+as the upload-now file and the 4-model logit blend (LOFO 0.1767) as an
+upgrade only if its GeoTIFF is built and validated before the cutoff.
+Verified by the final-path test subset (46 passed), a full-suite run
+(1042 passed, 35 skipped, 6 environmental failures in
+`test_meta_stacker.py` from missing VM-venv dependencies; CI on HEAD
+green), `verdict_watch.py` (no changes), and `final_day.py` (expected
+Mac-side blockers only). No competition data was read; no model trained
+on this VM; no submission made.

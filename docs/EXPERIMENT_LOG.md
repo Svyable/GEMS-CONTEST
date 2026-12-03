@@ -4123,3 +4123,53 @@ installs were not authorized), so CI is the check. The spatial-only
 selection is a deadline compromise: the repo gate wants three comparable
 views; `FAULT=1` restores one non-regression safeguard. Uploads, rule
 acceptance and cash-eligibility certification remain Sven's.
+
+## 2026-12-03 — Cutoff-day readiness: measured ladder reconciled, runbook corrected (step 62)
+
+Cutoff day (8.3 h to the 2026-12-03 22:00 UTC safe cutoff at check time).
+No new training ran here; this step reconciles what was measured on the
+Macs on Dec 1 with what the committed record can audit, and fixes the
+runbook Sven will actually follow today.
+
+**What changed** (CPU-only, this VM; no training, no competition data):
+- `docs/FINAL_SUBMISSION_RUNBOOK.md`: new "Dec 3 status" section with the
+  measured 5-fold spatial ladder from `docs/data/progress.json` (PR #65) —
+  reference LOFO 0.1230, `r18e20` 0.1465, `r18e20dt` 0.1550, 2-model mean
+  0.1613, `cnxv2e15dt` 0.1652, `cnxv2e15` 0.1668, 4-model mean 0.1689,
+  4-model LOFO logit blend **0.1767** (weights 0.2/0.2/0.4/0.2, threshold
+  0.3915, no temperature grid) — plus the Dec 3 decision table: upload the
+  validated `submissions/final-w1-ens-r18-r18dt-thr.tif` (SHA256
+  `b5f688f8…`, threshold 0.5006) unless the `cnxv2e15` full-map finished
+  and the 4-model logit GeoTIFF is built + validated first (exact
+  `finalize_ensemble.py --blend-mode logit` command included; no
+  `--calibrate-temp` today). Wave 3 inputs flagged unscored — do not
+  submit blind.
+- Runbook checkout fixed: `git checkout main` (the sprint landed in #48;
+  the old `claude/project-thread-u6ehx8` branch is behind `main` and lacks
+  the #51 TTA wiring — following it today would have run stale code).
+- "After the run" extended to all four sprint models + ensemble summaries.
+
+**Tests** (this VM): final-path subset (final_sprint, finalize_threshold,
+final_day, verdict_watch, verdict_interpretation,
+final_submission_rehearsal) `46 passed`. Full suite `1042 passed, 35
+skipped, 6 failed` — all 6 failures in `tests/test_meta_stacker.py` and
+all environmental (bare `python3` without rasterio; scikit-learn /
+lightgbm absent from this VM venv; 2 of 6 pass with the venv on PATH).
+CI on HEAD (run 46773521308) is `success` and remains authoritative.
+`ruff check .` clean. `verdict_watch.py`: NO CHANGES (gates 1/10,
+compares 0/2, all families `configs/reference_unet.yaml`).
+`final_day.py` check names only the expected Mac-side blockers
+(`data/raw/*`, `submissions/`).
+
+**Scope notes**: the Dec 1 Wave 1/2 scores exist only as
+`docs/data/progress.json` summaries — no `r18e20`/`cnxv2e15` score JSONs
+are committed under `results/runs/`, so the ladder is dashboard-recorded,
+not yet auditable by `scripts/audit_results.py`; committing them is the
+Mac-side "After the run" step. Whether the `cnxv2e15` full-map (still
+training at the Dec 1 4:20 PM CT check-in) finished is unconfirmed from
+here. Forecast re-run: silence 52.6 days, 0.3 days to the safe cutoff,
+drain 9.8 days — **verdict INFEASIBLE, −9.4-day margin**; the box queue
+(129 tasks) cannot contribute before the cutoff, so the pick rests
+entirely on the validated Mac files above. No queue change; gate
+readiness unchanged. Threshold experiment (s21) still unapproved;
+uploads remain Sven's per-action decision.
