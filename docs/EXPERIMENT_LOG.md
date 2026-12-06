@@ -4273,3 +4273,50 @@ post-contest research continues. Threshold experiment (s21) remains
 unapproved and is now moot for the prize. No queue change; no
 competition data was read; no model trained on this VM; no
 submission made. Uploads were Sven's per-action decision throughout.
+
+## 2026-12-06 — Post-close freeze, day 3: record still unchanged (step 65)
+
+Third day after the 2026-12-03 23:59 UTC contest close. Steps 63–64
+froze the committed record; this step confirms nothing has drifted
+since, so the daily advance does not invent work on a closed prize.
+The pre-close plan (validation gaps, then modeling, then lineaments,
+then ensembles) remains moot for prize purposes.
+
+**What was verified** (CPU-only, this VM; no training, no competition
+data):
+
+| Check | Result (2026-12-06) |
+|---|---|
+| `git fetch origin && git status -sb` | Clean; `main` at `d9566f5` == `origin/main`; no new commits since step 64 |
+| CI on HEAD | `success` (run 47526293155, 2026-12-05) |
+| `verdict_watch.py` | NO CHANGES; gates 1/10, compares 0/2; all families `configs/reference_unet.yaml` |
+| `final_day.py` | PAST the 2026-12-03 22:00 UTC safe cutoff; only expected Mac-side blockers (`data/raw/*`, `submissions/`) |
+| `queue_forecast.py` | INFEASIBLE, −12.4-day margin; silence 55.6 days, −2.7 days left, drain 9.8 days, 28 train tasks remaining |
+| `audit_results.py` | 33 findings, 0 hard errors — all scored numbers verify (unchanged since step 22) |
+| `audit_config_drift.py` | 0 findings across 7 runs |
+| `results/runs/` | Still 7 runs + `gate/`; no `r18e20`/`cnxv2e15` score JSONs committed |
+
+**Tests** (this VM): final-path subset (final_sprint,
+finalize_threshold, final_day, verdict_watch, verdict_interpretation,
+final_submission_rehearsal) `46 passed`. `ruff check .` clean. CI on
+HEAD (`success`, run 47526293155) remains authoritative for the full
+suite.
+
+**Scope notes**: the Dec 1 Wave 1/2 ladder (reference LOFO 0.1230,
+`r18e20` 0.1465, `r18e20dt` 0.1550, 2-model mean 0.1613,
+`cnxv2e15dt` 0.1652, `cnxv2e15` 0.1668, 4-model mean 0.1689, 4-model
+logit **0.1767**) still exists only as `docs/data/progress.json`
+summaries — dashboard-recorded, not yet auditable by
+`scripts/audit_results.py`; committing the Mac score JSONs per the
+runbook's "After the run" is now optional archival work, not a prize
+step. Whether the `cnxv2e15` full-map finished, and whether the
+validated `submissions/final-w1-ens-r18-r18dt-thr.tif` (SHA256
+`b5f688f8…`) or the 4-model logit upgrade was uploaded before the
+cutoff, remain **unconfirmed from the VM** — `submissions/` is gitignored
+and absent here, and no upload record exists in the repo or memory;
+this step does not claim either outcome. The 129-task box queue
+(9 gates pending) cannot affect the prize and is relevant only if
+post-contest research continues. Threshold experiment (s21) remains
+unapproved and is now moot for the prize. No queue change; no
+competition data was read; no model trained on this VM; no
+submission made. Uploads were Sven's per-action decision throughout.
